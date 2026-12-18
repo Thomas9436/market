@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<defs>
+<marker id="a0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#365C8A"/></marker>
+</defs>
+<rect width="1200" height="620" fill="white"/>
+<polyline points="280.00,75.00 345.00,75.00" fill="none" stroke="#365C8A" stroke-width="1.5" marker-end="url(#a0)"/>
+<polyline points="615.00,75.00 880.00,75.00" fill="none" stroke="#365C8A" stroke-width="1.5" marker-end="url(#a0)"/>
+<polyline points="480.00,122.00 480.00,205.00" fill="none" stroke="#365C8A" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a0)"/>
+<polyline points="480.00,122.00 480.00,167.00 157.50,167.00 157.50,212.00" fill="none" stroke="#365C8A" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a0)"/>
+<polyline points="1022.50,122.00 1022.50,205.00" fill="none" stroke="#365C8A" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a0)"/>
+<polyline points="1022.50,299.00 1022.50,347.00 617.50,347.00 617.50,395.00" fill="none" stroke="#365C8A" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a0)"/>
+<polyline points="295.00,440.00 480.00,440.00" fill="none" stroke="#365C8A" stroke-width="1.5" marker-end="url(#a0)"/>
+<polyline points="755.00,440.00 880.00,440.00" fill="none" stroke="#365C8A" stroke-width="1.5" marker-end="url(#a0)"/>
+<rect x="35.0" y="35.0" width="245.0" height="80.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="345.0" y="28.0" width="270.0" height="94.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="880.0" y="28.0" width="285.0" height="94.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="345.0" y="205.0" width="270.0" height="94.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="35.0" y="212.0" width="245.0" height="80.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="880.0" y="205.0" width="285.0" height="94.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="35.0" y="395.0" width="260.0" height="90.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="480.0" y="395.0" width="275.0" height="90.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="880.0" y="395.0" width="285.0" height="90.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="220.0" y="526.0" width="760.0" height="68.0" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.25"/>
+<text x="157.50" y="70.68" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">orders.customers</text>
+<text x="157.50" y="90.20" text-anchor="middle" font-size="16" fill="#17365A">PK customer_id</text>
+<text x="480.00" y="60.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">orders.orders</text>
+<text x="480.00" y="80.44" text-anchor="middle" font-size="16" fill="#17365A">PK order_id, created_at</text>
+<text x="480.00" y="99.96" text-anchor="middle" font-size="16" fill="#17365A">FK customer_id</text>
+<text x="1022.50" y="60.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">orders.order_items</text>
+<text x="1022.50" y="80.44" text-anchor="middle" font-size="16" fill="#17365A">FK order_id, order_created_at</text>
+<text x="1022.50" y="99.96" text-anchor="middle" font-size="16" fill="#17365A">product_id, warehouse_id</text>
+<text x="480.00" y="237.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">payments.payments</text>
+<text x="480.00" y="257.44" text-anchor="middle" font-size="16" fill="#17365A">PK payment_id, order_id</text>
+<text x="480.00" y="276.96" text-anchor="middle" font-size="16" fill="#17365A">amount_cents, status</text>
+<text x="157.50" y="247.68" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">orders.outbox</text>
+<text x="157.50" y="267.20" text-anchor="middle" font-size="16" fill="#17365A">PK event_id, aggregate_id</text>
+<text x="1022.50" y="237.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">MongoDB, catalog.products</text>
+<text x="1022.50" y="257.44" text-anchor="middle" font-size="16" fill="#17365A">product_id UNIQUE</text>
+<text x="1022.50" y="276.96" text-anchor="middle" font-size="16" fill="#17365A">name, price_cents, attributes</text>
+<text x="165.00" y="425.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">inventory.warehouses</text>
+<text x="165.00" y="445.44" text-anchor="middle" font-size="16" fill="#17365A">PK warehouse_id,</text>
+<text x="165.00" y="464.96" text-anchor="middle" font-size="16" fill="#17365A">capacity_units</text>
+<text x="617.50" y="425.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">inventory.stock</text>
+<text x="617.50" y="445.44" text-anchor="middle" font-size="16" fill="#17365A">PK product_id, warehouse_id</text>
+<text x="617.50" y="464.96" text-anchor="middle" font-size="16" fill="#17365A">quantity, reserved</text>
+<text x="1022.50" y="425.92" text-anchor="middle" font-size="16" fill="#17365A" font-weight="700">inventory.reservations /</text>
+<text x="1022.50" y="445.44" text-anchor="middle" font-size="16" fill="#17365A">stock_movements</text>
+<text x="1022.50" y="464.96" text-anchor="middle" font-size="16" fill="#17365A">FK product_id, warehouse_id</text>
+<text x="600.00" y="555.68" text-anchor="middle" font-size="13" fill="#17365A" font-weight="700">Trait plein - clé étrangère, pointillés - identifiant métier ou lien transactionnel</text>
+<text x="600.00" y="575.20" text-anchor="middle" font-size="13" fill="#17365A">L’application vérifie les références produit. Chaque base conserve ses propres données.</text>
+<rect x="292.30" y="58.00" width="40.40" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="312.50" y="70.00" text-anchor="middle" font-size="12" fill="#365C8A">1 → N</text>
+<rect x="727.30" y="58.00" width="40.40" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="747.50" y="70.00" text-anchor="middle" font-size="12" fill="#365C8A">1 → N</text>
+<rect x="450.08" y="146.50" width="59.84" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="480.00" y="158.50" text-anchor="middle" font-size="12" fill="#365C8A">order_id</text>
+<rect x="279.11" y="150.00" width="79.28" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="318.75" y="162.00" text-anchor="middle" font-size="12" fill="#365C8A">transaction</text>
+<rect x="986.10" y="146.50" width="72.80" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="1022.50" y="158.50" text-anchor="middle" font-size="12" fill="#365C8A">product_id</text>
+<rect x="783.60" y="330.00" width="72.80" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="820.00" y="342.00" text-anchor="middle" font-size="12" fill="#365C8A">product_id</text>
+<rect x="367.30" y="423.00" width="40.40" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="387.50" y="435.00" text-anchor="middle" font-size="12" fill="#365C8A">1 → N</text>
+<rect x="797.30" y="423.00" width="40.40" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="817.50" y="435.00" text-anchor="middle" font-size="12" fill="#365C8A">1 → N</text>
+</svg>

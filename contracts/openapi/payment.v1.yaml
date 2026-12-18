@@ -1,0 +1,619 @@
+# Contrat de l'API Paiement (service payment-service, schéma PostgreSQL `payments`).
+#
+# Chargé par fastify-openapi-glue ; `x-required-roles` = source unique des droits.
+#
+# Un refus au-dessus de 20000 centimes est un RÉSULTAT MÉTIER : la réponse est
+# 201 avec status REFUSED, pas une erreur. Seules les vraies pannes renvoient 5xx.
+openapi: 3.1.0
+
+info:
+  title: Market — API Paiement
+  version: 1.0.0
+  description: |
+    Encaissement, refus et remboursement. Ce service ne connaît que son schéma
+    PostgreSQL `payments` (rôle `svc_payments`) et **n'appelle aucun autre service**.
+
+    **Idempotence obligatoire** : `POST /v1/payments` exige l'en-tête
+    `Idempotency-Key`, stocké en base dans une colonne `UNIQUE`. Rejouer la même
+    requête ne débite jamais deux fois ; elle renvoie le paiement déjà créé.
+
+    **Sécurité des données de carte** : seuls les 4 derniers chiffres (`cardLast4`)
+    circulent et sont stockés. Le numéro complet n'est **jamais** accepté par cette
+    API (contrainte `CHECK` en base, et rejet par le contrat).
+
+    **Simulation de panne** : `PAYMENT_LATENCY_MS` et `PAYMENT_FAILURE_RATE`
+    permettent de provoquer lenteur et erreurs, pour éprouver le timeout, le retry
+    et le circuit breaker du service Commandes.
+  contact:
+    name: Équipe Market
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: http://localhost:8080
+    description: Via la gateway Traefik (chemin normal, jeton vérifié à l'entrée)
+  - url: http://payment-service:3000
+    description: Appel direct entre conteneurs (réseau Docker interne)
+
+tags:
+  - name: Paiements
+    description: Autorisation, consultation, remboursement
+  - name: Exploitation
+    description: Sondes de santé (publiques)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Encaisse un paiement (ou le refuse)
+      description: |
+        Étape 2 de la saga, appelée par le service Commandes avec son jeton technique.
+
+        Déroulé :
+        1. **Idempotence** (draft-ietf-httpapi-idempotency-key-header) : en-tête absent
+           → `400` ; clé connue avec le **même** corps → paiement existant renvoyé (`200`),
+           rien n'est ré-encaissé ; **corps différent** → `422` ; paiement de cette clé
+           **encore en cours** → `409` + `Retry-After`.
+        2. Calcul du score de risque (`riskScore`), puis décision :
+           - `amountCents > 20000` → **`201`** avec `status: REFUSED` et
+             `failureReason: amount_above_limit` ;
+           - sinon → **`201`** avec `status: AUTHORIZED` et une référence `providerRef`.
+        3. Le paiement est écrit en base dans **une** transaction.
+
+        Le montant est **en centimes** (entier) : aucun arrondi de flottant possible.
+      tags: [Paiements]
+      x-required-roles: [admin, service_account]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+            examples:
+              paiementAccepte:
+                summary: 49,90 € par carte — sera autorisé
+                value:
+                  orderId: 10042
+                  amountCents: 4990
+                  currency: EUR
+                  method: CARD
+                  cardLast4: "4242"
+              paiementRefuse:
+                summary: 250,00 € — au-dessus de la limite, sera refusé
+                value:
+                  orderId: 10043
+                  amountCents: 25000
+                  currency: EUR
+                  method: CARD
+                  cardLast4: "4242"
+      responses:
+        "201":
+          description: |
+            Paiement traité. **Lire `status`** : `AUTHORIZED` (encaissé) ou
+            `REFUSED` (refus métier, avec `failureReason`). Les deux cas sont des
+            réponses normales ; seul `status` change la suite de la saga.
+          headers:
+            Location:
+              description: URL du paiement créé
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              examples:
+                autorise:
+                  summary: Autorisé
+                  value:
+                    paymentId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                    orderId: 10042
+                    amountCents: 4990
+                    currency: EUR
+                    method: CARD
+                    status: AUTHORIZED
+                    failureReason: null
+                    providerRef: PSP-2026-11-13-000481
+                    cardLast4: "4242"
+                    riskScore: 0.084
+                    createdAt: "2026-11-13T09:12:04.182+01:00"
+                    processedAt: "2026-11-13T09:12:04.661+01:00"
+                    refundedAt: null
+                refuse:
+                  summary: Refusé (montant > 200 €) — déclenche la compensation
+                  value:
+                    paymentId: 9b2ff2a1-4c7e-4b2a-9f44-2d7a1c0e5b31
+                    orderId: 10043
+                    amountCents: 25000
+                    currency: EUR
+                    method: CARD
+                    status: REFUSED
+                    failureReason: amount_above_limit
+                    providerRef: null
+                    cardLast4: "4242"
+                    riskScore: 0.512
+                    createdAt: "2026-11-13T09:13:10.002+01:00"
+                    processedAt: "2026-11-13T09:13:10.288+01:00"
+                    refundedAt: null
+        "200":
+          description: |
+            Même `Idempotency-Key` et même corps : le paiement existant est renvoyé
+            tel quel, rien n'a été ré-encaissé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: |
+            **Un paiement portant cette `Idempotency-Key` est encore en cours.**
+            Attendre `Retry-After` puis rejouer la requête à l'identique : on ne
+            débite pas deux fois, et on ne devine pas l'issue de la tentative en cours.
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant de rejouer
+              required: false
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                requeteEnCours:
+                  value:
+                    type: https://market.local/problems/request-in-progress
+                    title: Requête déjà en cours
+                    status: 409
+                    detail: "Un paiement portant cette Idempotency-Key est en cours de traitement."
+                    instance: /v1/payments
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "422":
+          description: |
+            **Même `Idempotency-Key` avec un corps différent** : requête rejetée, rien
+            n'est encaissé (on ne sait pas laquelle des deux tentatives est la bonne).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                cleReutilisee:
+                  value:
+                    type: https://market.local/problems/idempotency-key-reuse
+                    title: Clé d'idempotence réutilisée
+                    status: 422
+                    detail: "Cette Idempotency-Key a déjà servi pour un corps différent."
+                    instance: /v1/payments
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+    get:
+      operationId: listPayments
+      summary: Liste les paiements (filtrables par commande et par statut)
+      description: |
+        Réservée à `admin` et aux comptes techniques : un paiement est une donnée
+        financière, **`analyst` n'y a pas accès** (moindre privilège). Les analystes
+        voient les chiffres agrégés par le dashboard, jamais les paiements unitaires.
+      tags: [Paiements]
+      x-required-roles: [admin, service_account]
+      parameters:
+        - name: orderId
+          in: query
+          description: Ne renvoyer que les paiements de cette commande
+          required: false
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Paiements correspondants, les plus récents d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Payment"
+                  total: { type: integer, minimum: 0 }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/payments/{paymentId}:
+    parameters:
+      - $ref: "#/components/parameters/PaymentId"
+    get:
+      operationId: getPayment
+      summary: Détail d'un paiement
+      description: |
+        Consultation d'un paiement par son identifiant, surtout utilisée par le service
+        Commandes pour retrouver l'issue d'une tentative après un retry (le `paymentId`
+        est renvoyé dans la commande). Réservée à `admin` et aux comptes techniques.
+      tags: [Paiements]
+      x-required-roles: [admin, service_account]
+      responses:
+        "200":
+          description: Le paiement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/payments/{paymentId}/refund:
+    parameters:
+      - $ref: "#/components/parameters/PaymentId"
+    post:
+      operationId: refundPayment
+      summary: Rembourse un paiement autorisé
+      description: |
+        `AUTHORIZED -> REFUNDED` (la base impose qu'un remboursement ait une date).
+
+        **Idempotent** : un paiement déjà `REFUNDED` renvoie `200` sans rembourser
+        deux fois. Seul un paiement `AUTHORIZED` peut être remboursé — un `REFUSED`
+        ou un `PENDING` donne `409`.
+
+        Prévu pour le bonus « annulation de commande » : la route existe, le service
+        Commandes ne l'appelle pas encore.
+      tags: [Paiements]
+      x-required-roles: [admin, service_account]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 60
+                  description: Motif du remboursement (journalisé)
+            examples:
+              annulation:
+                value:
+                  reason: order_cancelled
+      responses:
+        "200":
+          description: Paiement remboursé (ou déjà remboursé)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Le paiement n'est pas dans un état remboursable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                refusNonRemboursable:
+                  value:
+                    type: https://market.local/problems/invalid-state
+                    title: Transition impossible
+                    status: 409
+                    detail: "Un paiement REFUSED ne peut pas être remboursé."
+                    instance: /v1/payments/9b2ff2a1-4c7e-4b2a-9f44-2d7a1c0e5b31/refund
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /health:
+    get:
+      operationId: getHealth
+      summary: Le service est-il vivant ?
+      description: Ne touche pas la base. Utilisé par le `HEALTHCHECK` du conteneur.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Service vivant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      operationId: getReady
+      summary: Le service peut-il servir du trafic ?
+      description: Vérifie que PostgreSQL répond (`SELECT 1`).
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Prêt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Base injoignable — ne pas envoyer de trafic
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT **RS256** émis par `auth-service`, validé via sa JWKS. Claims utilisés :
+        `sub`, `roles`, `exp`. La gateway filtre déjà les 401 ; le service revérifie
+        et contrôle le rôle (403).
+
+  parameters:
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      # Volontairement `required: false` dans le SCHÉMA, alors que l'en-tête est
+      # **obligatoire** côté service. Deux raisons :
+      #   * les en-têtes HTTP arrivent en minuscules, donc une propriété requise
+      #     nommée `Idempotency-Key` ne serait jamais trouvée par le validateur ;
+      #   * le code attendu pour un en-tête manquant est 400 avec un type
+      #     d'erreur explicite, que le service renvoie lui-même.
+      required: false
+      description: |
+        Clé unique de la tentative, choisie par l'appelant (UUID conseillé).
+        Stockée dans `payments.idempotency_key` (colonne `UNIQUE`) : rejouer la
+        requête ne débite jamais deux fois.
+
+        Comportement conforme à **draft-ietf-httpapi-idempotency-key-header** :
+
+        | Situation | Code |
+        |---|---|
+        | En-tête absent ou mal formé | **400** |
+        | Même clé, **même** corps, traitement terminé | **200** (paiement existant) |
+        | Même clé, **corps différent** | **422** |
+        | Même clé, paiement **encore en cours** | **409** + `Retry-After` |
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+      example: 1f3c2b1a-9d8e-4f70-b2a1-5c6d7e8f9a0b
+
+  schemas:
+    PaymentStatus:
+      type: string
+      enum: [PENDING, AUTHORIZED, REFUSED, REFUNDED]
+      description: |
+        `PENDING` (en cours), `AUTHORIZED` (encaissé), `REFUSED` (refus métier,
+        toujours accompagné d'une `failureReason`), `REFUNDED` (remboursé).
+
+    PaymentMethod:
+      type: string
+      enum: [CARD, PAYPAL, APPLE_PAY, GIFT_CARD]
+
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, amountCents, method]
+      properties:
+        orderId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Commande à payer (lien logique vers `orders.orders`)
+        amountCents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+          description: |
+            Montant **en centimes** (entier). Au-dessus de **20000** (200,00 €),
+            le paiement est refusé.
+        currency:
+          type: string
+          enum: [EUR]
+          default: EUR
+          description: Seul l'euro est accepté (contrainte `CHECK` en base)
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        cardLast4:
+          type: string
+          pattern: "^[0-9]{4}$"
+          description: |
+            **Uniquement** les 4 derniers chiffres. Envoyer un numéro de carte
+            complet est rejeté en 400 : cette API ne doit jamais le recevoir.
+
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [paymentId, orderId, amountCents, currency, method, status, createdAt]
+      properties:
+        paymentId: { type: string, format: uuid }
+        orderId: { type: integer, format: int64 }
+        amountCents: { type: integer, minimum: 1 }
+        currency: { type: string, enum: [EUR] }
+        method: { $ref: "#/components/schemas/PaymentMethod" }
+        status: { $ref: "#/components/schemas/PaymentStatus" }
+        failureReason:
+          type: [string, "null"]
+          maxLength: 60
+          description: |
+            Renseignée si et seulement si `status = REFUSED` (contrainte `CHECK`).
+            Valeurs prévues : `amount_above_limit`, `risk_too_high`, `provider_declined`.
+          examples: [amount_above_limit]
+        providerRef:
+          type: [string, "null"]
+          maxLength: 40
+          description: Référence chez le prestataire (null si refusé)
+        cardLast4:
+          type: [string, "null"]
+          pattern: "^[0-9]{4}$"
+        riskScore:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: Score antifraude (0 = sûr, 1 = suspect) — utilisé par la détection temps réel
+        createdAt: { type: string, format: date-time }
+        processedAt:
+          type: [string, "null"]
+          format: date-time
+        refundedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Renseignée si et seulement si `status = REFUNDED`
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string, examples: [payment-service] }
+        version: { type: string, examples: ["1.0.0"] }
+        uptimeS: { type: integer, minimum: 0 }
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready] }
+        checks:
+          type: object
+          additionalProperties: false
+          required: [postgres]
+          properties:
+            postgres:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [up] }
+                latencyMs: { type: integer, minimum: 0 }
+                poolIdle: { type: integer, minimum: 0 }
+
+    Problem:
+      type: object
+      description: Erreur au format **RFC 9457** (`application/problem+json`).
+      additionalProperties: true
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId:
+          type: string
+          description: Identifiant de trace OpenTelemetry
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+  responses:
+    BadRequest:
+      description: Requête invalide (validation du contrat)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            cleIdempotenceAbsente:
+              summary: En-tête Idempotency-Key absent (obligatoire sur POST /v1/payments)
+              value:
+                type: https://market.local/problems/idempotency-key-missing
+                title: En-tête Idempotency-Key requis
+                status: 400
+                detail: "POST /v1/payments exige l'en-tête Idempotency-Key."
+                instance: /v1/payments
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+            numeroDeCarteComplet:
+              summary: Tentative d'envoi d'un numéro de carte complet
+              value:
+                type: https://market.local/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Le corps de la requête ne respecte pas le contrat.
+                instance: /v1/payments
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                errors:
+                  - field: cardLast4
+                    message: doit contenir exactement 4 chiffres
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré (journalisé dans `ops.app_logs`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: |
+        Rôle insuffisant au regard de `x-required-roles` (journalisé dans
+        `ops.app_logs`). Exemple : un `analyst` ne peut pas encaisser.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Paiement inconnu
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: |
+        Panne réelle : base injoignable, prestataire indisponible, ou panne simulée
+        par `PAYMENT_FAILURE_RATE` pour la démonstration. C'est ce code qui fait
+        ouvrir le circuit breaker du service Commandes.
+      headers:
+        Retry-After:
+          description: Secondes à attendre avant un nouvel essai
+          required: false
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            prestatairePanne:
+              value:
+                type: https://market.local/problems/payment-provider-unavailable
+                title: Prestataire de paiement indisponible
+                status: 503
+                detail: Le prestataire n'a pas répondu dans le délai imparti.
+                instance: /v1/payments
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736

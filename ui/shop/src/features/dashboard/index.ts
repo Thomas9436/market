@@ -1,0 +1,23 @@
+// Point d'entrée des composants du dashboard : les pages importent depuis ici.
+export { ConversionFunnel } from "./ConversionFunnel";
+export { DashboardNav, ONGLETS } from "./DashboardNav";
+export { DashboardShell } from "./DashboardShell";
+export { DataTable } from "./DataTable";
+export type { Colonne } from "./DataTable";
+export { EtatRessource } from "./EtatRessource";
+export { HourlyOrdersChart } from "./HourlyOrdersChart";
+export { LakehousePanel } from "./LakehousePanel";
+export { LineChart, couleurSerie } from "./LineChart";
+export { OrderJourney } from "./OrderJourney";
+export type { Serie } from "./LineChart";
+export { Panel } from "./Panel";
+export { ProductForm } from "./ProductForm";
+export { RankedBars } from "./RankedBars";
+export { SalesHistory } from "./SalesHistory";
+export { ServicesCharts } from "./ServicesCharts";
+export type { BarreClassee } from "./RankedBars";
+export { StatTile } from "./StatTile";
+export { StatusBadge } from "./StatusBadge";
+export { StockAdjust } from "./StockAdjust";
+export type { ProduitEnTension } from "./StockAdjust";
+export type { Niveau } from "./StatusBadge";

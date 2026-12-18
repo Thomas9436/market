@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/order_cancelled.json",
+  "title": "order_cancelled",
+  "description": "La commande a été annulée avant tout paiement, parce que le stock demandé n'était pas disponible. Rien n'a été réservé : il n'y a pas de compensation à attendre. Utile pour mesurer les ventes manquées faute de stock.",
+  "x-topic": "market.orders.events",
+  "x-partition-key": "aggregate_id = order_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "order_cancelled" },
+    "aggregate_type": { "const": "order" },
+    "payload": {
+      "type": "object",
+      "required": ["order_ref", "reason"],
+      "properties": {
+        "order_ref": { "type": "string", "pattern": "^ORD-[0-9]{8}$" },
+        "reason": { "type": "string", "maxLength": 60 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "c8d2e3f4-5a67-4b89-8c0d-2e3f4a5b6c7d",
+      "event_type": "order_cancelled",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:16:11.007Z",
+      "producer": "orders-service",
+      "aggregate_type": "order",
+      "aggregate_id": "10003",
+      "payload": { "order_ref": "ORD-00010003", "reason": "insufficient_stock" }
+    }
+  ]
+}

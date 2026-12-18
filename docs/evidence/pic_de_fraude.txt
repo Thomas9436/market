@@ -1,0 +1,8 @@
+Pic de fraude — 2026-12-10 15:37:02
+
+1. ORD-00130015 -> HTTP 201 PAYMENT_FAILED amount_above_limit
+2. ORD-00130016 -> HTTP 201 PAYMENT_FAILED amount_above_limit
+3. ORD-00130017 -> HTTP 201 PAYMENT_FAILED amount_above_limit
+4. ORD-00130018 -> HTTP 201 PAYMENT_FAILED amount_above_limit
+
+4 refus de paiement pour CUS-0000001 en moins d'une minute.

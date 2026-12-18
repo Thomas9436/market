@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/order_paid.json",
+  "title": "order_paid",
+  "description": "Le paiement de la commande a été autorisé : la saga s'est terminée normalement. Publié par l'outbox d'orders-service. C'est cet événement, et non order_created, qui compte comme chiffre d'affaires encaissé.",
+  "x-topic": "market.orders.events",
+  "x-partition-key": "aggregate_id = order_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "order_paid" },
+    "aggregate_type": { "const": "order" },
+    "payload": {
+      "type": "object",
+      "required": ["order_ref", "total_cents"],
+      "properties": {
+        "order_ref": { "type": "string", "pattern": "^ORD-[0-9]{8}$" },
+        "payment_id": {
+          "description": "Identifiant du paiement côté payment-service. Jamais de numéro de carte.",
+          "type": ["string", "null"],
+          "maxLength": 64
+        },
+        "total_cents": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "4a2e1c90-8b77-4f51-a0c3-9d6e2f3b8a11",
+      "event_type": "order_paid",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:14:33.904Z",
+      "producer": "orders-service",
+      "aggregate_type": "order",
+      "aggregate_id": "10001",
+      "payload": { "order_ref": "ORD-00010001", "payment_id": "PAY-7F3A2B", "total_cents": 8990 }
+    }
+  ]
+}

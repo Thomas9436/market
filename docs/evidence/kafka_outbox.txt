@@ -1,0 +1,17 @@
+Preuve du motif outbox — 2026-12-08 18:07:47
+
+1. Arrêt du broker Kafka
+   kafka arrêté
+2. Commande passée PENDANT la panne (par la gateway)
+   HTTP 201 — ORD-00130003 (PAID)
+   => la panne de Kafka n'empêche pas de vendre
+3. Événements en attente dans orders.outbox : 2
+   Événements en attente dans inventory.outbox : 1
+4. Redémarrage du broker
+5. Rattrapage des deux relais
+   orders.outbox encore en attente : 0
+   inventory.outbox encore en attente : 0
+   => tous les événements ont été publiés, aucun n'a été perdu
+
+Topics : market.orders.events et market.stock.events
+Livraison « au moins une fois », déduplication par event_id (voir ADR-006).

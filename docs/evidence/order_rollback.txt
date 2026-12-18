@@ -1,0 +1,8 @@
+SET
+BEGIN
+INSERT 0 1
+INSERT 0 1
+— l erreur suivante est provoquee par le test, c est le comportement attendu —
+ROLLBACK
+RESET
+PASS: SQLSTATE 23514 — en-tete et premiere ligne annules avec la transaction

@@ -1,0 +1,58 @@
+Flux logistique temps réel — 2026-12-11 17:29:38
+
+Kafka market.stock.events -> raw/stock-events -> staging/stock-live
+-> consumption/inventory-current (watermark occurred_at 10 min, dédup event_id)
+
+s3a://raw/stock-events/ : 53 ligne(s), 53 event_id distinct(s) -> 0 doublon(s) conservé(s) tels que livrés
+market.stock.events : 53 message(s) publié(s) — retard d'ingestion : 0 message(s)
+Débit sur la dernière minute du topic : 0.02 message(s)/s
+Suivi du flux publié dans s3a://consumption/overview/stream-health/stock.json
++-----------------------+-------------+----------+-------------+--------------+--------+--------+---------+
+|occurred_at            |warehouse_key|product_id|movement_type|quantity_delta|quantity|reserved|available|
++-----------------------+-------------+----------+-------------+--------------+--------+--------+---------+
+|2026-12-10 20:30:47.737|1            |105       |RESERVE      |0             |1566    |6       |1560     |
+|2026-12-10 20:30:48.667|1            |105       |RESERVE      |0             |1566    |8       |1558     |
+|2026-12-10 20:30:48.846|1            |105       |RESERVE      |0             |1566    |10      |1556     |
+|2026-12-10 20:30:48.959|1            |105       |RESERVE      |0             |1566    |11      |1555     |
+|2026-12-10 20:30:49.135|1            |105       |RESERVE      |0             |1566    |12      |1554     |
+|2026-12-10 20:30:58.946|3            |6         |RESERVE      |0             |2       |2       |0        |
+|2026-12-10 20:30:58.998|3            |6         |RELEASE      |0             |2       |0       |2        |
+|2026-12-10 20:30:59.166|3            |6         |RESERVE      |0             |2       |2       |0        |
+|2026-12-10 20:30:59.212|3            |6         |RELEASE      |0             |2       |0       |2        |
+|2026-12-10 20:30:59.368|3            |6         |RESERVE      |0             |2       |2       |0        |
+|2026-12-10 20:30:59.431|3            |6         |RELEASE      |0             |2       |0       |2        |
+|2026-12-10 20:30:59.598|3            |6         |RESERVE      |0             |2       |2       |0        |
+|2026-12-10 20:30:59.631|3            |6         |RELEASE      |0             |2       |0       |2        |
+|2026-12-10 20:30:59.922|1            |219       |RESERVE      |0             |618     |6       |612      |
+|2026-12-10 21:21:43.977|1            |105       |RESERVE      |0             |1566    |13      |1553     |
+|2026-12-10 21:21:44.35 |1            |105       |RESERVE      |0             |1566    |15      |1551     |
+|2026-12-10 21:21:44.505|1            |105       |RESERVE      |0             |1566    |17      |1549     |
+|2026-12-10 21:21:44.611|1            |105       |RESERVE      |0             |1566    |18      |1548     |
+|2026-12-10 21:21:44.806|1            |105       |RESERVE      |0             |1566    |19      |1547     |
+|2026-12-10 21:21:55.916|3            |6         |RESERVE      |0             |2       |2       |0        |
++-----------------------+-------------+----------+-------------+--------------+--------+--------+---------+
+only showing top 20 rows
+Aucun nouveau mouvement (checkpoint à jour) : instantané republié.
++------------+--------+------+--------+-------------------+-------------+--------------------------+-----------------------+--------------------------+
+|warehouse_id|code    |stock |capacity|alert_threshold_pct|fill_rate_pct|is_over_capacity_threshold|last_event_at          |published_at              |
++------------+--------+------+--------+-------------------+-------------+--------------------------+-----------------------+--------------------------+
+|1           |WH-PAR-N|109804|120000  |90.0               |91.5         |true                      |2026-12-11 15:53:14.199|2026-12-11 16:29:13.952806|
+|2           |WH-LYO-S|54894 |90000   |90.0               |61.0         |false                     |NULL                   |2026-12-11 16:29:13.952806|
+|3           |WH-LIL  |46804 |60000   |90.0               |78.0         |false                     |2026-12-10 22:27:23.003|2026-12-11 16:29:13.952806|
+|4           |WH-MRS  |31499 |70000   |90.0               |45.0         |false                     |NULL                   |2026-12-11 16:29:13.952806|
+|5           |WH-BOD  |35000 |50000   |90.0               |70.0         |false                     |NULL                   |2026-12-11 16:29:13.952806|
+|6           |WH-NTE  |45647 |55000   |90.0               |83.0         |false                     |NULL                   |2026-12-11 16:29:13.952806|
++------------+--------+------+--------+-------------------+-------------+--------------------------+-----------------------+--------------------------+
+Alertes publiées dans s3a://consumption/overview/stock-alerts.json : {'out_of_stock': 0, 'near_stockout': 18, 'warehouses_saturated': 1}
+
+Même chiffre vu depuis PostgreSQL (inventory.v_warehouse_fill) :
+ warehouse_id |   code   | units_in_stock | capacity_units | fill_rate_pct |      status       
+--------------+----------+----------------+----------------+---------------+-------------------
+            1 | WH-PAR-N |         109804 |         120000 |          91.5 | SATURATION_PROCHE
+            2 | WH-LYO-S |          54894 |          90000 |          61.0 | NORMAL
+            3 | WH-LIL   |          46804 |          60000 |          78.0 | NORMAL
+            4 | WH-MRS   |          31499 |          70000 |          45.0 | NORMAL
+            5 | WH-BOD   |          35000 |          50000 |          70.0 | NORMAL
+            6 | WH-NTE   |          45647 |          55000 |          83.0 | NORMAL
+(6 rows)
+

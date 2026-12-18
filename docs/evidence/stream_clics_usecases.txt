@@ -1,0 +1,26 @@
+Flux de la boutique en temps réel — 2026-12-10 21:41:06
+
+Kafka market.shop.clicks -> raw/click-events -> staging/shop-sessions
+-> consumption/overview/shop-activity.json (+ stream-health/clics.json)
+fenêtre de SESSION 20 min, watermark occurred_at 10 min, dédup event_id
+
+s3a://raw/click-events/ : 884 ligne(s), 884 event_id distinct(s) -> 0 doublon(s) conservé(s) tels que livrés
+market.shop.clicks : 884 message(s) publié(s) — retard d'ingestion : 0 message(s)
+Débit sur la dernière minute du topic : 14.73 message(s)/s
+Suivi du flux publié dans s3a://consumption/overview/stream-health/clics.json
++----------------+-----+
+|action          |count|
++----------------+-----+
+|product_view    |386  |
+|page_view       |300  |
+|add_to_cart     |106  |
+|search          |49   |
+|checkout_start  |34   |
+|remove_from_cart|9    |
++----------------+-----+
+Lot 0 | 0 session(s) close(s) ajoutée(s)
+0 session(s) close(s) | 0 avec panier | 0 passée(s) en caisse | 0 panier(s) abandonné(s) | 1 pic(s) de fraude
+Relevé publié dans s3a://consumption/overview/shop-activity.json
+Lot 1 | 134 session(s) close(s) ajoutée(s)
+134 session(s) close(s) | 53 avec panier | 32 passée(s) en caisse | 21 panier(s) abandonné(s) | 1 pic(s) de fraude
+Relevé publié dans s3a://consumption/overview/shop-activity.json

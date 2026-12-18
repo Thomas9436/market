@@ -1,0 +1,29 @@
+Trafic de boutique simulé — 2026-12-10 21:37:50
+
+Le simulateur applique LUI-MÊME la règle de fermeture de Spark (fenêtre de
+session de 20 min + watermark de 10 min) et annonce le nombre de paniers
+abandonnés que `python market.py stream-clics` doit retrouver — à comparer
+avec docs/evidence/stream_clics_usecases.txt.
+
+Compose can now delegate builds to bake for better performance.
+ To do so, set COMPOSE_BAKE=true.
+
+
+
+
+
+
+
+
+
+
+
+
+500/884 message(s) publié(s)…
+
+Topic market.shop.clicks — 884 message(s) pour 150 session(s)
+Trafic simulé du 2026-12-10 16:32 au 20:32 UTC (graine 42, débit maximum)
+Paniers abandonnés simulés : 23
+  dont sessions closes, que le flux doit confirmer : 21
+  sessions encore ouvertes au watermark (non jugées) : 16
+Règle de fermeture : dernier clic <= 19:49:43 UTC (watermark 10 min + inactivité 20 min)

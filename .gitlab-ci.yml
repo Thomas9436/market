@@ -1,0 +1,287 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - when: always
+
+.pipeline-jobs:
+  rules: &pipeline_rules
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH || $CI_COMMIT_TAG'
+
+stages:
+  - contrats
+  - verifier
+  - securite
+
+# Attente du démon dind. Le contrôle de santé de GitLab échoue sur notre
+# runner (« No HOST or PORT found ») et n'attend donc rien : sans cette boucle,
+# le job appelait Docker avant que dind n'écoute (il retarde volontairement son
+# démarrage quand il écoute sans TLS).
+.attendre-dind: &attendre_dind
+  - |
+    for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+    if ! docker info >/dev/null 2>&1; then
+      echo "dind injoignable après 60 s sur $DOCKER_HOST" ; getent hosts docker || echo "le nom docker ne se résout pas"
+      exit 1
+    fi
+    echo "dind prêt : $(docker info --format '{{.ServerVersion}}')"
+
+variables:
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  DOCKER_DRIVER: overlay2
+
+contrats:
+  rules: *pipeline_rules
+  stage: contrats
+  image: node:22-alpine
+  timeout: 10 minutes
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - bash ci/lint-contracts.sh
+    - bash ci/check-contracts-rbac.sh
+    # Le catalogue de données ne doit pas se périmer : chaque jeu déclaré garde
+    # une description, un responsable et un job qui existe vraiment.
+    - apk add --no-cache python3
+    - bash ci/check-data-catalog.sh
+
+# Le contrat GraphQL est validé pour de vrai (graphql-js) par les tests
+# unitaires du catalogue : schéma, directive @requireRoles sur chaque champ,
+# correspondance contrat <-> résolveurs. Aucune base nécessaire.
+catalogue-contrat:
+  rules: *pipeline_rules
+  stage: contrats
+  image: node:22-alpine
+  timeout: 10 minutes
+  before_script:
+    # npm 10 (fourni par l'image) refuse un package-lock.json produit par npm 11 :
+    # même version épinglée que dans les Dockerfile des services.
+    - npm install -g npm@11.6.2
+  script:
+    - cd services/catalog-service
+    - npm ci
+    - npm run typecheck
+    - npm run test:unit
+
+# Conformité des messages Kafka aux contrats de contracts/events/ : schémas
+# compilés avec Ajv, exemples validés, et enveloppes réellement produites par le
+# relais de l'outbox vérifiées contre leur schéma. Aucune base ni broker requis.
+#
+# `test:events` et non `test:unit` : les autres tests unitaires du service lisent
+# data/seed/catalog_products.json, qui est généré et donc pas versionné. Ils sont
+# couverts par le stage « verifier », qui charge les données.
+commandes-contrat:
+  rules: *pipeline_rules
+  stage: contrats
+  image: node:22-alpine
+  timeout: 10 minutes
+  before_script:
+    # Même version de npm que dans les Dockerfile des services (voir
+    # catalogue-contrat) : npm 10 refuse un package-lock.json produit par npm 11.
+    - npm install -g npm@11.6.2
+  script:
+    - cd services/orders-service
+    - npm ci
+    - npm run typecheck
+    - npm run test:events
+
+# Même contrôle pour les événements de stock : stock-service publie
+# `stock_changed` sur market.stock.events. Les tests comparent ses enveloppes à
+# contracts/events/stock_changed.json et vérifient la mécanique du relais
+# (publier avant de marquer, rien de marqué si Kafka est injoignable).
+stock-contrat:
+  rules: *pipeline_rules
+  stage: contrats
+  image: node:22-alpine
+  timeout: 10 minutes
+  before_script:
+    - npm install -g npm@11.6.2
+  script:
+    - cd services/stock-service
+    - npm ci
+    - npm run typecheck
+    - npm run test:events
+
+# La configuration de supervision est du code : si une cible ou une règle
+# d'alerte est mal écrite, Prometheus démarrerait en ignorant le fichier. Ce job
+# l'empêche d'arriver jusqu'à la soutenance.
+observabilite:
+  rules: *pipeline_rules
+  stage: contrats
+  image:
+    name: prom/prometheus:v3.1.0
+    entrypoint: [""]
+  timeout: 10 minutes
+  script:
+    - /bin/promtool check config observability/prometheus/prometheus.yml
+    - /bin/promtool check rules observability/prometheus/rules/market.yml
+
+# La configuration du collecteur de traces est validée par le collecteur
+# lui-même : une faute de frappe dans un pipeline ne doit pas se découvrir
+# devant le jury, quand plus aucune trace n'arrive.
+traces:
+  rules: *pipeline_rules
+  stage: contrats
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+      alias: docker
+      # Socket interne déplacé : un runner qui monte /var/run/docker.sock de
+      # l'hôte le monte AUSSI dans ce service, et dockerd s'arrêtait sur
+      # « can't create unix socket … device or resource busy ». Le script de
+      # démarrage de l'image ne lit l'emplacement que dans DOCKER_HOST.
+      variables:
+        DOCKER_HOST: unix:///tmp/dind.sock
+  timeout: 10 minutes
+  before_script:
+    - *attendre_dind
+  script:
+    # L'image du collecteur est « distroless » : elle ne contient que le binaire,
+    # sans shell, donc le runner GitLab ne peut pas y exécuter un script
+    # (« exec: "sh": executable file not found »). On la lance donc comme un
+    # conteneur, le temps d'une validation.
+    #
+    # La configuration est passée par VARIABLE D'ENVIRONNEMENT (`--config=env:`,
+    # un fournisseur de configuration natif du collecteur) et non par volume :
+    # le démon Docker tourne dans le service `dind`, qui ne voit pas le dossier
+    # de travail du job — un `-v "$PWD/…"` monterait un dossier vide.
+    - |
+      docker run --rm -e OTEL_CONFIG="$(cat observability/otel-collector/config.yaml)" \
+        otel/opentelemetry-collector-contrib:0.127.0 validate --config=env:OTEL_CONFIG
+
+# L'API Dashboard est en Python : elle lit elle-même contracts/openapi/dashboard.v1.yaml
+# pour connaître les rôles de chaque route. On rejoue cette lecture sans Docker,
+# pour qu'un contrat cassé échoue ici plutôt qu'au démarrage du conteneur.
+dashboard-contrat:
+  rules: *pipeline_rules
+  stage: contrats
+  image: python:3.12-alpine
+  timeout: 10 minutes
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - bash ci/check-dashboard-contract.sh
+
+# Bases chargées une seule fois, puis deux séries de preuves sur elles :
+# invariants, EXPLAIN et restauration (ci/test.sh), puis les tests d'intégration
+# des cinq services, joués sur une COPIE jetable de la base (market_test) pour
+# ne rien laisser dans celle de démo.
+postgres:
+  rules: *pipeline_rules
+  stage: verifier
+  image: docker:27-cli
+  variables:
+    # Les tests d'intégration tournent dans le conteneur du job et joignent
+    # PostgreSQL et MongoDB dans le service dind (voir le job e2e).
+    MARKET_BIND_IP: "0.0.0.0"
+    POSTGRES_HOST: docker
+    MONGO_HOST: docker
+  services:
+    - name: docker:27-dind
+      alias: docker
+      # Socket interne déplacé : un runner qui monte /var/run/docker.sock de
+      # l'hôte le monte AUSSI dans ce service, et dockerd s'arrêtait sur
+      # « can't create unix socket … device or resource busy ». Le script de
+      # démarrage de l'image ne lit l'emplacement que dans DOCKER_HOST.
+      variables:
+        DOCKER_HOST: unix:///tmp/dind.sock
+  before_script:
+    # openssl : market.py secrets crée la paire RSA qui signe les JWT, et
+    # l'image docker:27-cli ne fournit pas la commande openssl.
+    - apk add --no-cache python3 bash docker-cli-compose openssl nodejs npm
+    # Même npm que les Dockerfile des services : npm 10 refuse leurs lockfiles.
+    - npm install -g npm@11.6.2
+    - *attendre_dind
+    - docker compose version
+  timeout: 40 minutes
+  script:
+    - bash ci/setup.sh
+    - bash ci/build.sh
+    - bash ci/test.sh
+    - python3 market.py test-integration
+  after_script:
+    - bash ci/teardown.sh
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - docs/evidence/    
+
+# Tests de bout en bout : la plateforme ENTIÈRE démarrée, puis des parcours
+# réels joués par ses deux seules portes (gateway et boutique). C'est le seul
+# job qui vérifie que les morceaux tiennent ENSEMBLE : saga avec compensation,
+# 401 de la gateway, 403 de chaque service, onglets servis selon le rôle.
+#
+# Les droits testés sont lus dans contracts/openapi/*.yaml : un contrat et un
+# service qui divergent font échouer ce job, sans liste recopiée à maintenir.
+#
+# Lancé À LA MAIN (bouton ▶ du pipeline) : la plateforme entière (≈ 25
+# conteneurs, 5,6 Go d'images) dépasse ce que le VPS du runner encaisse à
+# chaque pipeline. La règle de l'équipe : `python market.py e2e` doit passer
+# en local avant toute fusion. `allow_failure` : le pipeline reste vert tant
+# que personne ne l'a lancé.
+e2e:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_BRANCH || $CI_COMMIT_TAG'
+      when: manual
+      allow_failure: true
+  stage: verifier
+  image: docker:27-cli
+  variables:
+    # La plateforme tourne dans le service dind : ses ports y sont ouverts
+    # (0.0.0.0, au lieu de 127.0.0.1 en local) et les tests la joignent sous le
+    # nom `docker`. Sans cela, `localhost` désignait le conteneur du job, vide.
+    MARKET_BIND_IP: "0.0.0.0"
+    MARKET_HOST: docker
+  services:
+    - name: docker:27-dind
+      alias: docker
+      # Socket interne déplacé : un runner qui monte /var/run/docker.sock de
+      # l'hôte le monte AUSSI dans ce service, et dockerd s'arrêtait sur
+      # « can't create unix socket … device or resource busy ». Le script de
+      # démarrage de l'image ne lit l'emplacement que dans DOCKER_HOST.
+      variables:
+        DOCKER_HOST: unix:///tmp/dind.sock
+  timeout: 45 minutes
+  before_script:
+    - apk add --no-cache python3 py3-pip bash docker-cli-compose openssl curl
+    - python3 -m pip install --break-system-packages --quiet pytest pyyaml
+    - *attendre_dind
+  script:
+    - bash ci/setup.sh
+    - bash ci/build.sh
+    - bash ci/e2e.sh
+  after_script:
+    # En cas d'échec, la fin des journaux des services : la cause d'un 500
+    # n'apparaît que là (l'API ne renvoie qu'un traceId).
+    - |
+      if [ "$CI_JOB_STATUS" = failed ]; then
+        docker compose logs --no-color --tail=40 auth-service orders-service catalog-service stock-service payment-service dashboard-api shop gateway || true
+      fi
+    - bash ci/teardown.sh
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - docs/evidence/e2e.txt
+
+secrets:
+  rules: *pipeline_rules
+  stage: securite
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache git bash
+  script:
+    - |
+      set -euo pipefail
+      if git ls-files --error-unmatch .env secrets/SECRETS.md 2>/dev/null; then
+        echo "ERREUR : un fichier de secrets est suivi par Git."
+        exit 1
+      fi
+      echo "✔ ni .env ni secrets/SECRETS.md ne sont versionnés"

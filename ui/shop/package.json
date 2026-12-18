@@ -1,0 +1,42 @@
+{
+  "name": "market-shop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site e-commerce client de Market (Next.js). N'appelle QUE la gateway, jamais un microservice en direct.",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "@emotion/cache": "11.14.0",
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@mui/material": "9.6.0",
+    "@mui/material-nextjs": "9.6.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
+  },
+  "optionalDependencies": {
+    "@next/swc-linux-x64-gnu": "^16.4.6"
+  }
+}

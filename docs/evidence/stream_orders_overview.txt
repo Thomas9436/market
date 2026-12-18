@@ -1,0 +1,52 @@
+Flux des commandes en temps réel — 2026-12-10 21:37:22
+
+Kafka market.orders.events -> raw/order-events -> staging/orders-live
+-> consumption/overview/orders-hourly (+ orders-hourly.json)
+watermark occurred_at 10 min, dédup event_id, registre en insertion seule
+
+s3a://raw/order-events/ : 20 ligne(s), 20 event_id distinct(s) -> 0 doublon(s) conservé(s) tels que livrés
+market.orders.events : 20 message(s) publié(s) — retard d'ingestion : 0 message(s)
+Débit sur la dernière minute du topic : 0.33 message(s)/s
+Suivi du flux publié dans s3a://consumption/overview/stream-health/commandes.json
++---------------+-----+
+|event_type     |count|
++---------------+-----+
+|order_created  |10   |
+|order_paid     |6    |
+|payment_refused|4    |
++---------------+-----+
+Lot 0 | 10 création(s) retenue(s), 10 commande(s) au registre
+Relevé horaire publié dans s3a://consumption/overview/orders-hourly.json : 1 heure(s), 10 commande(s)
++-------------------+-----------+------+----------------+
+|heure_paris        |order_count|ca_eur|panier_moyen_eur|
++-------------------+-----------+------+----------------+
+|2026-12-10 21:00:00|10         |1277.9|127.79          |
++-------------------+-----------+------+----------------+
+Lot 1 | 0 création(s) retenue(s), 10 commande(s) au registre
+Relevé horaire publié dans s3a://consumption/overview/orders-hourly.json : 1 heure(s), 10 commande(s)
++-------------------+-----------+------+----------------+
+|heure_paris        |order_count|ca_eur|panier_moyen_eur|
++-------------------+-----------+------+----------------+
+|2026-12-10 21:00:00|10         |1277.9|127.79          |
++-------------------+-----------+------+----------------+
+Rapprochement PostgreSQL : commandes créées depuis 2026-12-10 20:30:47 UTC (première vue par le flux) jusqu'à l'heure 20:00 incluse
+  heure en cours (20:00 UTC) : flux 10 commande(s), PostgreSQL 10 — informatif, une commande peut être plus récente que le topic.
+  heures révolues : flux et PostgreSQL d'accord, commande par commande.
+
+Commandes du jour vues depuis PostgreSQL (heure de Paris) :
+      heure_paris       | commandes |        ca_eur         
+------------------------+-----------+-----------------------
+ 2026-12-10 21:00:00+01 |        19 | 1822.3700000000000000
+ 2026-12-10 20:00:00+01 |        62 | 6010.4200000000000000
+ 2026-12-10 19:00:00+01 |        42 | 3329.6100000000000000
+ 2026-12-10 18:00:00+01 |        67 | 5017.6800000000000000
+ 2026-12-10 17:00:00+01 |        54 | 4415.7900000000000000
+ 2026-12-10 16:00:00+01 |        60 | 4336.0400000000000000
+ 2026-12-10 15:00:00+01 |        59 | 5119.5800000000000000
+ 2026-12-10 14:00:00+01 |        75 | 5970.9400000000000000
+ 2026-12-10 13:00:00+01 |        47 | 3317.2600000000000000
+ 2026-12-10 12:00:00+01 |        51 | 4415.5400000000000000
+ 2026-12-10 11:00:00+01 |        51 | 4875.5800000000000000
+ 2026-12-10 10:00:00+01 |        24 | 1572.7000000000000000
+(12 rows)
+

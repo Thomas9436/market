@@ -1,0 +1,6 @@
+Limitation de débit de la gateway — 2026-12-11 19:54:22
+Réglage : middleware rate-limit, 50 req/s en moyenne, rafale de 100 (gateway/dynamic/market.yml).
+200 requêtes GET /v1/inventory/261 envoyées en 1.5 s :
+   HTTP 200 : 157 servies
+   HTTP 429 :  43 refusées par la gateway (Too Many Requests)
+2 s plus tard, la même requête : HTTP 200 (le débit autorisé se reconstitue)

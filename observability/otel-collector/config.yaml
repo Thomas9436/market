@@ -1,0 +1,81 @@
+# Collecteur OpenTelemetry — point d'entrée unique des traces (volet 3, ADR-007).
+#
+# Les services n'écrivent pas dans Tempo : ils parlent OTLP au collecteur, qui
+# est le seul à connaître le stockage. Remplacer Tempo par Jaeger ou par un
+# service hébergé se fait donc ici, sans retoucher les six services.
+receivers:
+  otlp:
+    protocols:
+      # HTTP : utilisé par les cinq services Node et par le BFF Python.
+      http:
+        endpoint: 0.0.0.0:4318
+      # gRPC : laissé ouvert pour un client qui le préférerait.
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  # Garde-fou mémoire : un pic de traces ne doit pas tuer le collecteur, il doit
+  # refuser des lots. Le conteneur est limité à 256 Mo.
+  memory_limiter:
+    check_interval: 2s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Envoi par lots plutôt qu'une requête par span.
+  batch:
+    timeout: 2s
+    send_batch_size: 512
+
+connectors:
+  # Les traces produisent aussi des MÉTRIQUES : nombre d'appels et durée, par
+  # service et par opération, y compris pour les appels de service à service
+  # que `/metrics` d'un service ne montre pas. C'est ce qui alimente la carte
+  # des services dans Grafana.
+  spanmetrics:
+    histogram:
+      explicit:
+        buckets: [5ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s]
+    dimensions:
+      - name: http.route
+      - name: http.request.method
+      - name: http.response.status_code
+    metrics_flush_interval: 15s
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true   # réseau Docker local uniquement, jamais publié
+  # Métriques dérivées des traces, exposées pour Prometheus (cible `traces`).
+  # Les séries s'appellent `traces_span_metrics_*`.
+  #
+  # `resource_to_telemetry_conversion` reste DÉSACTIVÉ : il transformerait tous
+  # les attributs de ressource (chemin du binaire, arguments de la ligne de
+  # commande, version du SDK…) en étiquettes Prometheus, soit des milliers de
+  # séries sans intérêt. Le nom du service, lui, est déjà une dimension de
+  # `spanmetrics`, et c'est le seul dont on ait besoin.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      enabled: false
+
+service:
+  # Le collecteur se surveille lui-même : ses propres métriques sont sur 8888.
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo, spanmetrics]
+    metrics/spanmetrics:
+      receivers: [spanmetrics]
+      processors: [batch]
+      exporters: [prometheus]

@@ -1,0 +1,36 @@
+# Grafana Tempo — stockage des traces, en local, sur disque.
+#
+# Tempo ne reçoit QUE du collecteur (réseau Docker interne) : aucun port n'est
+# publié sur la machine. Grafana l'interroge par son nom de conteneur.
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+ingester:
+  # Une trace de démonstration doit être lisible tout de suite, pas dans
+  # cinq minutes : on ferme les blocs vite.
+  max_block_duration: 1m
+
+compactor:
+  compaction:
+    # 48 h : de quoi relire la démonstration de la veille. Au-delà, les traces
+    # d'un poste de développement n'intéressent personne.
+    block_retention: 48h
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/blocks
+    wal:
+      path: /var/tempo/wal
+
+usage_report:
+  reporting_enabled: false

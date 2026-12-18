@@ -1,0 +1,5 @@
+▶ Vérification du catalogue source
+▶ Sauvegarde de catalog.products
+▶ Restauration dans la base temporaire market_restore_test_1796738162_11510
+▶ Comparaison source / restauration (documents, index, options)
+PASS: 300 produits, 9 index et options identiques

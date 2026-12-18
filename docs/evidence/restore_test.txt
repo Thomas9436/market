@@ -1,0 +1,31 @@
+▶ Sauvegarde de la base market -> /backups/market_20261208_145547.dump
+✓ Sauvegarde terminée : 34.4M
+▶ Vérification de l'intégrité du fichier
+/backups/market_20261208_145547.dump: OK
+▶ Restauration dans la base temporaire market_restore_test
+  restauration en 6 s
+▶ Comparaison source / restaurée
+table / agrégat                                  source      restaurée  résultat
+auth.refresh_tokens                                    4               4  OK
+auth.roles                                             5               5  OK
+auth.service_accounts                                  4               4  OK
+auth.user_roles                                        8               8  OK
+auth.users                                             7               7  OK
+inventory.reservations                            180933          180933  OK
+inventory.stock                                     1423            1423  OK
+inventory.stock_movements                         179399          179399  OK
+inventory.warehouses                                   6               6  OK
+ops.app_logs                                       15523           15523  OK
+ops.purge_history                                      0               0  OK
+orders.customers                                   20000           20000  OK
+orders.idempotency_keys                           120003          120003  OK
+orders.order_items                                180936          180936  OK
+orders.order_status_history                       686973          686973  OK
+orders.orders                                     120003          120003  OK
+orders.outbox                                         29              29  OK
+orders.status_transitions                             10              10  OK
+payments.payments                                 120001          120001  OK
+sum:inventory.stock.quantity                      323660          323660  OK
+sum:orders.total_cents                         926076615       926076615  OK
+sum:payments.amount_cents                      926069617       926069617  OK
+✓ Restauration validée : toutes les tables et tous les agrégats sont identiques.

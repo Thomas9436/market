@@ -1,0 +1,16 @@
+# Les tableaux de bord sont des fichiers versionnés, chargés au démarrage.
+# `allowUiUpdates: false` : une modification faite à l'écran ne survit pas à un
+# redémarrage — le dépôt reste la source de vérité.
+apiVersion: 1
+
+providers:
+  - name: Market
+    orgId: 1
+    folder: Market
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

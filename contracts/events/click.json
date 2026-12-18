@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/click.json",
+  "title": "click",
+  "description": "Navigation d'un visiteur sur le site e-commerce : page vue, fiche produit consultée, ajout au panier. Publié par le BFF de ui/shop (jamais par le navigateur) et par data/streaming/event-producer pour simuler un pic de trafic. Clé de partition = identifiant de session, afin que le parcours d'un même visiteur reste ordonné : c'est ce qui rend calculable le panier abandonné. AUCUNE donnée personnelle : pas d'adresse IP, pas d'agent utilisateur, pas d'email ; l'identifiant de session est un code aléatoire sans lien avec un compte.",
+  "x-topic": "market.shop.clicks",
+  "x-partition-key": "aggregate_id = session_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "click" },
+    "aggregate_type": { "const": "session" },
+    "payload": {
+      "type": "object",
+      "required": ["session_id", "action", "page_type"],
+      "properties": {
+        "session_id": {
+          "description": "Code aléatoire de session, identique à aggregate_id. Ne permet pas de retrouver une personne.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["page_view", "product_view", "search", "add_to_cart", "remove_from_cart", "checkout_start"]
+        },
+        "page_type": {
+          "type": "string",
+          "enum": ["home", "catalog", "product", "cart", "checkout"]
+        },
+        "product_id": { "type": ["integer", "null"], "minimum": 1 },
+        "quantity": { "type": ["integer", "null"], "minimum": 1 },
+        "search_terms": {
+          "description": "Termes recherchés, tronqués à 80 caractères.",
+          "type": ["string", "null"],
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "e0f4a5b6-7c89-4d01-ae2f-4a5b6c7d8e9f",
+      "event_type": "click",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:13:58.230Z",
+      "producer": "shop",
+      "aggregate_type": "session",
+      "aggregate_id": "9f2c1b7d4e8a6035c1d9b2f7a4e60381",
+      "payload": {
+        "session_id": "9f2c1b7d4e8a6035c1d9b2f7a4e60381",
+        "action": "add_to_cart",
+        "page_type": "product",
+        "product_id": 12,
+        "quantity": 2,
+        "search_terms": null
+      }
+    }
+  ]
+}

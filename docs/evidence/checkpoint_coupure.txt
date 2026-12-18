@@ -1,0 +1,16 @@
+Coupure brutale du flux des commandes — 2026-12-15 17:36:07
+
+1. stream-orders tué (SIGKILL)
+2. commande passée pendant la coupure : ORD-00130224 (PAID)
+3. stream-orders relancé : reprise au checkpoint
+4. journal après reprise (le rapprochement PostgreSQL heure par heure
+   prouve qu'aucune commande n'est perdue ni comptée deux fois) :
+
+[live 16:33:27] démarrage de orders_kafka_to_raw.py (mode continu)
+[live 16:33:27] démarrage de orders_stream_overview.py (mode continu)
+Lot 7 | 17 création(s), 16 paiement(s) retenu(s), 210 commande(s) au registre
+Rapprochement PostgreSQL : commandes créées depuis 2026-12-15 16:21:53 UTC (première vue par le flux) jusqu'à l'heure 16:00 incluse
+  heure en cours (16:00 UTC) : flux 210 commande(s), PostgreSQL 316 — informatif, une commande peut être plus récente que le topic.
+  heures révolues : flux et PostgreSQL d'accord, commande par commande.
+Relevé horaire publié dans s3a://consumption/overview/orders-hourly.json : 1 heure(s), 210 commande(s)
+ORD-00130224 : présente dans staging/orders-live (offset Kafka 142), doublons gardés en raw : 0

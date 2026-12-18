@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="418" viewBox="0 0 1400 418" font-family="Arial, sans-serif">
+<title>Les quatre zones du Lakehouse Market dans MinIO</title>
+<rect width="1400" height="418" fill="white"/>
+<rect x="16" y="16" width="242" height="142" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="137.0" y="44" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">PostgreSQL</text>
+<text x="137.0" y="71" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Clients, commandes,</text>
+<text x="137.0" y="94" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">lignes, paiements,</text>
+<text x="137.0" y="117" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">stocks et entrepôts</text>
+<text x="137.0" y="140" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Lecture par lots via JDBC</text>
+<rect x="16" y="183" width="242" height="120" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="137.0" y="211" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">Kafka</text>
+<text x="137.0" y="238" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Commandes, stocks, clics</text>
+<text x="137.0" y="261" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Flux traités par Spark</text>
+<text x="137.0" y="284" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Structured Streaming</text>
+<rect x="308" y="79" width="224" height="172" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="420.0" y="107" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">raw</text>
+<text x="420.0" y="134" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Copies des six tables</text>
+<text x="420.0" y="157" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">au format Delta</text>
+<text x="420.0" y="180" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Événements Kafka</text>
+<text x="420.0" y="203" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">avec leurs offsets</text>
+<text x="420.0" y="226" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">et horodatages</text>
+<rect x="584" y="79" width="224" height="172" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="696.0" y="107" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">staging</text>
+<text x="696.0" y="134" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Normalisation des types</text>
+<text x="696.0" y="157" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Suppression des</text>
+<text x="696.0" y="180" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">doublons exacts</text>
+<text x="696.0" y="203" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Courriels remplacés</text>
+<text x="696.0" y="226" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">par un code SHA-256</text>
+<rect x="860" y="79" width="224" height="172" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="972.0" y="107" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">curated</text>
+<text x="972.0" y="134" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Contrôle des clés,</text>
+<text x="972.0" y="157" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">des relations et des</text>
+<text x="972.0" y="180" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">quantités en stock</text>
+<text x="972.0" y="203" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Publication des lignes</text>
+<text x="972.0" y="226" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">conformes dans Delta</text>
+<rect x="1136" y="79" width="248" height="172" rx="7" fill="#F1F6FC" stroke="#7094C2" stroke-width="1.5"/>
+<text x="1260.0" y="107" text-anchor="middle" font-size="19" font-weight="700" fill="#17365A">consumption</text>
+<text x="1260.0" y="134" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Ventes brutes par jour,</text>
+<text x="1260.0" y="157" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">commandes par heure,</text>
+<text x="1260.0" y="180" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">remplissage des entrepôts</text>
+<text x="1260.0" y="203" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Tables Delta et instantanés</text>
+<text x="1260.0" y="226" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">JSON pour le tableau de bord</text>
+<rect x="860" y="294" width="524" height="98" rx="7" fill="#FFF7EE" stroke="#B67B40" stroke-width="1.5"/>
+<text x="1122.0" y="322" text-anchor="middle" font-size="19" font-weight="700" fill="#80431C">Quarantaine</text>
+<text x="1122.0" y="349" text-anchor="middle" font-size="16" font-weight="400" fill="#80431C">Les lignes rejetées sont conservées avec le motif du rejet.</text>
+<text x="1122.0" y="372" text-anchor="middle" font-size="16" font-weight="400" fill="#80431C">Exemple : 8 unités réservées pour 4 unités en stock.</text>
+<polyline points="258,87 282,87 282,165 308,165" fill="none" stroke="#365C8A" stroke-width="2"/>
+<path d="M308 165 l-10 -5 v10 Z" fill="#365C8A"/>
+<polyline points="258,243 282,243 282,165 308,165" fill="none" stroke="#365C8A" stroke-width="2"/>
+<path d="M308 165 l-10 -5 v10 Z" fill="#365C8A"/>
+<polyline points="532,165 584,165" fill="none" stroke="#365C8A" stroke-width="2"/>
+<path d="M584 165 l-10 -5 v10 Z" fill="#365C8A"/>
+<polyline points="808,165 860,165" fill="none" stroke="#365C8A" stroke-width="2"/>
+<path d="M860 165 l-10 -5 v10 Z" fill="#365C8A"/>
+<polyline points="1084,165 1136,165" fill="none" stroke="#365C8A" stroke-width="2"/>
+<path d="M1136 165 l-10 -5 v10 Z" fill="#365C8A"/>
+<polyline points="696,251 696,343 860,343" fill="none" stroke="#A5642F" stroke-width="2"/>
+<path d="M860 343 l-10 -5 v10 Z" fill="#A5642F"/>
+<text x="777" y="332" text-anchor="middle" font-size="15" font-weight="700" fill="#80431C">Échec du contrôle</text>
+<text x="338" y="353" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">Certains flux publient directement des instantanés dans consumption</text>
+<text x="338" y="377" text-anchor="middle" font-size="16" font-weight="400" fill="#17365A">à partir des événements et des résultats du dernier lot.</text>
+</svg>

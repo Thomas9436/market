@@ -1,0 +1,58 @@
+Observabilité — 2026-12-08 21:20:34
+
+1. Cibles collectées par Prometheus (observability/prometheus/prometheus.yml)
+   UP     prometheus
+   UP     auth-service
+   UP     catalog-service
+   UP     dashboard-api
+   UP     gateway
+   UP     kafka
+   UP     orders-service
+   UP     otel-collector
+   UP     otel-collector
+   UP     payment-service
+   UP     stock-service
+   => 11 cibles, toutes collectées
+
+2. Règles d'alerte chargées (observability/prometheus/rules/)
+   INACTIVE ServiceInjoignable  [disponibilite]
+   INACTIVE TauxErreurEleve  [qualite_de_service]
+   INACTIVE LatenceDegradee  [qualite_de_service]
+   INACTIVE CircuitOuvert  [qualite_de_service]
+   INACTIVE OutboxEnRetard  [temps_reel]
+   INACTIVE PublicationKafkaEnEchec  [temps_reel]
+   INACTIVE ConsommateurKafkaEnRetard  [temps_reel]
+   INACTIVE PartitionKafkaSansChef  [temps_reel]
+   => 8 règles, 0 déclenchée(s)
+
+3. Quelques chiffres mesurés en direct
+   services joignables              7.00
+   requêtes/s (toutes API)          0.85 req/s
+   p95 le plus lent                 0.13 s
+   refus 401/403 cumulés            1.00
+   événements en attente (outbox)   0.00
+   circuits ouverts                 0.00
+
+4. Traces OpenTelemetry : une requête réelle, suivie de bout en bout
+   POST /v1/orders -> ORD-00130006 (PAID)
+   trace 35562bb8d4a12ec9d0b3a2c3062f4df4
+   21 spans, 6 service(s) traversé(s) :
+      catalog-service      7 span(s)
+      orders-service       6 span(s)
+      traefik              3 span(s)
+      payment-service      3 span(s)
+      auth-service         1 span(s)
+      stock-service        1 span(s)
+   Les opérations les plus longues de cette requête :
+         275.0 ms  traefik — POST
+         269.2 ms  traefik — ReverseProxy
+         265.7 ms  orders-service — POST
+          75.4 ms  orders-service — POST
+          73.5 ms  payment-service — POST
+          30.9 ms  orders-service — POST
+   => une seule requête, un seul identifiant de trace, plusieurs services :
+      c'est la propagation du contexte (en-tête `traceparent`) qui le permet.
+
+Grafana : http://localhost:3010 — trois tableaux de bord (« santé des services », « temps réel », « traces et flux Kafka »)
+Les traces se lisent dans Grafana > Explore > source de données Tempo.
+Sources de données et tableaux de bord sont provisionnés par observability/grafana/.

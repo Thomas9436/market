@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/envelope.json",
+  "title": "Enveloppe commune des messages Kafka de Market",
+  "description": "Tout message publié sur un topic Market porte cette enveloppe. Le consommateur peut donc lire event_type, occurred_at et event_id sans connaître la charge utile. event_id est la clé de déduplication : la publication est « au moins une fois » (voir ADR-006), un consommateur doit donc tolérer un doublon et le reconnaître par ce champ.",
+  "type": "object",
+  "required": ["event_id", "event_type", "event_version", "occurred_at", "producer", "aggregate_type", "aggregate_id", "payload"],
+  "properties": {
+    "event_id": {
+      "description": "Identifiant unique du message, repris de orders.outbox.event_id. Clé de déduplication côté consommateur.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "description": "Type de l'événement. Détermine la forme de payload.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{2,39}$"
+    },
+    "event_version": {
+      "description": "Version du contrat de ce type d'événement. Incrémentée à chaque changement incompatible.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurred_at": {
+      "description": "Date de l'événement métier (pas de la publication) : c'est elle que Spark utilise comme temps de l'événement pour les fenêtres et le watermark.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "producer": {
+      "description": "Conteneur qui a publié le message.",
+      "type": "string",
+      "enum": ["orders-service", "stock-service", "payment-service", "catalog-service", "event-producer", "shop"]
+    },
+    "aggregate_type": {
+      "description": "Nature de l'objet concerné. Sert à regrouper les événements d'un même objet.",
+      "type": "string",
+      "enum": ["order", "stock", "session"]
+    },
+    "aggregate_id": {
+      "description": "Identifiant de l'objet concerné, en texte. C'est la clé de partition Kafka : tous les événements d'une même commande vont dans la même partition et restent donc ordonnés.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "trace_id": {
+      "description": "Identifiant de trace OpenTelemetry, pour relier le message à la requête HTTP qui l'a provoqué.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "payload": {
+      "description": "Charge utile propre au type d'événement. AUCUNE donnée personnelle en clair : pas d'email, pas de nom, pas de numéro de carte.",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

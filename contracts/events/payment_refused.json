@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/payment_refused.json",
+  "title": "payment_refused",
+  "description": "Le paiement a été refusé (règle métier : au-dessus de 200 €, ou score de risque). Le stock réservé a déjà été rendu par la compensation de la saga au moment où cet événement est publié. Alimente le cas d'usage « pic de fraude » de l'onglet Vue d'ensemble.",
+  "x-topic": "market.orders.events",
+  "x-partition-key": "aggregate_id = order_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "payment_refused" },
+    "aggregate_type": { "const": "order" },
+    "payload": {
+      "type": "object",
+      "required": ["order_ref", "reason", "total_cents"],
+      "properties": {
+        "order_ref": { "type": "string", "pattern": "^ORD-[0-9]{8}$" },
+        "payment_id": { "type": ["string", "null"], "maxLength": 64 },
+        "reason": {
+          "description": "Raison du refus, telle que renvoyée par payment-service. Code technique, pas une phrase destinée au client.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "total_cents": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "b7c1d2e3-4f56-4a78-9b0c-1d2e3f4a5b6c",
+      "event_type": "payment_refused",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:15:02.441Z",
+      "producer": "orders-service",
+      "aggregate_type": "order",
+      "aggregate_id": "10002",
+      "payload": {
+        "order_ref": "ORD-00010002",
+        "payment_id": "PAY-9C4D1E",
+        "reason": "amount_above_limit",
+        "total_cents": 24500
+      }
+    }
+  ]
+}

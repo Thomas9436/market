@@ -1,0 +1,3 @@
+# Client Kafka officiel (librdkafka) : même bibliothèque que les outils
+# d'exploitation du broker, et livraison confirmée message par message.
+confluent-kafka==2.6.1

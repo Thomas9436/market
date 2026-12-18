@@ -1,0 +1,32 @@
+Bulkhead d'orders-service — 2026-12-11 19:53:16
+Réglage : 10 appels simultanés au plus vers chaque service appelé (BULKHEAD_MAX_CONCURRENT, services/orders-service/src/clients/httpClient.ts).
+Produit 261 : 15620 disponible(s) avant la rafale.
+
+1. Paiement ralenti à 2,5 s par appel (PAYMENT_LATENCY_MS=2500)
+2. 20 commandes envoyées par la gateway, une toutes les 100 ms (toutes en 2 s) :
+   commande  1 : HTTP 201 en  3594 ms | PAID
+   commande  2 : HTTP 201 en  3598 ms | PAID
+   commande  3 : HTTP 201 en  3580 ms | PAID
+   commande  4 : HTTP 201 en  3306 ms | PAID
+   commande  5 : HTTP 201 en  3547 ms | PAID
+   commande  6 : HTTP 201 en  3247 ms | PAID
+   commande  7 : HTTP 201 en  3531 ms | PAID
+   commande  8 : HTTP 503 en   978 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande  9 : HTTP 201 en  3215 ms | PAID
+   commande 10 : HTTP 201 en  3153 ms | PAID
+   commande 11 : HTTP 201 en  3259 ms | PAID
+   commande 12 : HTTP 503 en   499 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 13 : HTTP 503 en   383 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 14 : HTTP 503 en   483 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 15 : HTTP 503 en   599 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 16 : HTTP 503 en   530 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 17 : HTTP 503 en   429 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 18 : HTTP 503 en   764 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 19 : HTTP 503 en   395 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+   commande 20 : HTTP 503 en   351 ms | Trop d'appels simultanés vers payment-service (10 au maximum).
+
+   10 payée(s) après ~2,5 s d'attente ; 10 refusée(s) par le bulkhead, sans attendre le paiement
+3. Paiement remis à sa vitesse normale
+   Métrique dependency_calls_total{dependency="payment-service",result="bulkhead_rejected"} : +10 (visible dans Prometheus et Grafana)
+   Circuits : {'stock': 'closed', 'payment': 'closed', 'auth': 'closed'} (un refus du bulkhead n'ouvre pas le circuit)
+   Produit 261 : 15610 disponible(s) (avant : 15620, 10 vendu(s)) — stock des refusées rendu par la saga

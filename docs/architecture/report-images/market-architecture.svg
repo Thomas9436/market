@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1080" viewBox="0 0 1560 1080" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<defs>
+<marker id="a0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#197554"/></marker>
+<marker id="a1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#365C8A"/></marker>
+<marker id="a2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#546679"/></marker>
+<marker id="a3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#794AAA"/></marker>
+<marker id="a4" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#A85919"/></marker>
+</defs>
+<rect width="1560" height="1080" fill="white"/>
+<rect x="24.0" y="76.0" width="254.0" height="778.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="304.0" y="76.0" width="1214.0" height="246.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="304.0" y="340.0" width="1214.0" height="147.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="304.0" y="505.0" width="1214.0" height="141.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="304.0" y="664.0" width="1214.0" height="190.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25" stroke-dasharray="5 4"/>
+<polyline points="877.50,169.00 877.50,193.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="720.55,244.00 720.55,254.00 468.00,254.00 468.00,264.00" fill="none" stroke="#365C8A" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a1)"/>
+<polyline points="782.60,244.00 782.60,254.00 620.00,254.00 620.00,264.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="837.35,244.00 837.35,254.00 761.50,254.00 761.50,264.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="895.75,244.00 895.75,254.00 894.50,254.00 894.50,264.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="965.10,244.00 965.10,254.00 1056.50,254.00 1056.50,264.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="1041.75,244.00 1041.75,254.00 1468.00,254.00 1468.00,264.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="468.00,307.00 468.00,344.00 645.50,344.00 645.50,381.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="620.00,307.00 620.00,344.00 645.50,344.00 645.50,381.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="761.50,307.00 761.50,344.00 645.50,344.00 645.50,381.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="894.50,307.00 894.50,344.00 645.50,344.00 645.50,381.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="1056.50,307.00 1056.50,381.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="508.65,446.00 508.65,497.50 545.62,497.50 545.62,549.00" fill="none" stroke="#197554" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="491.35,609.00 491.35,674.50 494.84,674.50 494.84,740.00" fill="none" stroke="#197554" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="758.89,446.00 758.89,497.50 759.96,497.50 759.96,549.00" fill="none" stroke="#794AAA" stroke-width="2" marker-end="url(#a3)"/>
+<polyline points="831.00,579.00 859.00,579.00" fill="none" stroke="#794AAA" stroke-width="2" marker-end="url(#a3)"/>
+<polyline points="1248.00,446.00 1248.00,497.50 1039.00,497.50 1039.00,549.00" fill="none" stroke="#794AAA" stroke-width="2" marker-end="url(#a3)"/>
+<polyline points="1109.00,579.00 1143.00,579.00" fill="none" stroke="#794AAA" stroke-width="2" marker-end="url(#a3)"/>
+<polyline points="1176.00,609.00 1176.00,681.00 560.00,681.00 558.89,740.00" fill="none" stroke="#794AAA" stroke-width="2" marker-end="url(#a3)"/>
+<polyline points="590.00,776.00 654.00,776.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="833.00,776.00 898.00,776.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="1064.00,776.00 1139.00,776.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="1344.00,780.32 1498.00,782.00 1498.00,294.00 1487.00,293.95" fill="none" stroke="#A85919" stroke-width="2" marker-end="url(#a4)"/>
+<polyline points="151.00,427.00 151.00,452.00" fill="none" stroke="#546679" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+<polyline points="151.00,607.00 151.00,633.00" fill="none" stroke="#546679" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+<polyline points="151.00,693.00 151.00,747.00" fill="none" stroke="#546679" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+<polyline points="43.00,482.00 33.00,482.00 33.00,777.00 43.00,777.00" fill="none" stroke="#546679" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+<polyline points="589.00,143.00 695.00,143.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<polyline points="1243.20,176.00 1243.20,197.25 1060.00,197.25 1060.00,218.50" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a1)"/>
+<rect x="695.0" y="117.0" width="365.0" height="52.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="1110.0" y="106.0" width="370.0" height="70.0" rx="7" fill="#EAF2FC" stroke="#7094C2" stroke-width="1.25"/>
+<rect x="695.0" y="193.0" width="365.0" height="51.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="400.0" y="264.0" width="136.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="550.0" y="264.0" width="140.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="704.0" y="264.0" width="115.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="833.0" y="264.0" width="123.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="993.5" y="264.0" width="126.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="1311.0" y="266.0" width="176.0" height="43.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="450.0" y="381.0" width="391.0" height="65.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<path d="M450.0 393.0 Q645.5 408.0 841.0 393.0" fill="none" stroke="#D7E5F8"/>
+<rect x="974.0" y="381.0" width="165.0" height="65.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<path d="M974.0 393.0 Q1056.5 408.0 1139.0 393.0" fill="none" stroke="#D7E5F8"/>
+<rect x="1169.0" y="381.0" width="158.0" height="65.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="421.0" y="549.0" width="201.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="683.0" y="549.0" width="148.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="859.0" y="549.0" width="250.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="1143.0" y="549.0" width="220.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="407.0" y="740.0" width="183.0" height="72.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="654.0" y="740.0" width="179.0" height="72.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="898.0" y="740.0" width="166.0" height="72.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="1139.0" y="740.0" width="205.0" height="72.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="134.0" width="216.0" height="92.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="248.0" width="216.0" height="74.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="367.0" width="216.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="452.0" width="216.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="547.0" width="216.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="633.0" width="216.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="43.0" y="747.0" width="216.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<rect x="419.0" y="117.0" width="170.0" height="52.0" rx="7" fill="#FFFFFF" stroke="#D7E5F8" stroke-width="1.25"/>
+<text x="31.00" y="44.18" text-anchor="start" font-size="27" fill="#17365A" font-weight="700">MARKET | Architecture de la plateforme et des flux de données</text>
+<text x="31.00" y="88.95" text-anchor="start" font-size="15" fill="#17365A" font-weight="700">GOUVERNANCE /</text>
+<text x="31.00" y="107.25" text-anchor="start" font-size="15" fill="#17365A">EXPLOITATION</text>
+<text x="325.00" y="101.10" text-anchor="start" font-size="15" fill="#17365A" font-weight="700">EXPOSITION / SERVICES</text>
+<text x="877.50" y="139.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Boutique Market · Next.js</text>
+<text x="877.50" y="154.40" text-anchor="middle" font-size="12" fill="#19314D">Parcours client et achats</text>
+<text x="1295.00" y="130.44" text-anchor="middle" font-size="12" fill="#17365A" font-weight="700">Market Dashboard · Next.js</text>
+<text x="1295.00" y="145.08" text-anchor="middle" font-size="12" fill="#17365A">Vue d’ensemble · Commandes · Catalogue</text>
+<text x="1295.00" y="159.72" text-anchor="middle" font-size="12" fill="#17365A">Logistique · Observabilité</text>
+<text x="877.50" y="207.94" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Traefik</text>
+<text x="877.50" y="222.58" text-anchor="middle" font-size="12" fill="#19314D">Routage HTTP · limites de débit · JWT sur les routes</text>
+<text x="877.50" y="237.22" text-anchor="middle" font-size="12" fill="#19314D">protégées</text>
+<text x="468.00" y="282.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Auth</text>
+<text x="468.00" y="296.90" text-anchor="middle" font-size="12" fill="#19314D">JWT RS256</text>
+<text x="620.00" y="282.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Commandes</text>
+<text x="620.00" y="296.90" text-anchor="middle" font-size="12" fill="#19314D">REST · Saga</text>
+<text x="761.50" y="282.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Stock</text>
+<text x="761.50" y="296.90" text-anchor="middle" font-size="12" fill="#19314D">REST</text>
+<text x="894.50" y="282.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Paiement</text>
+<text x="894.50" y="296.90" text-anchor="middle" font-size="12" fill="#19314D">REST</text>
+<text x="1056.50" y="282.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Catalogue</text>
+<text x="1056.50" y="296.90" text-anchor="middle" font-size="12" fill="#19314D">GraphQL</text>
+<text x="1399.00" y="276.94" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Dashboard API</text>
+<text x="1399.00" y="291.58" text-anchor="middle" font-size="12" fill="#19314D">Indicateurs et</text>
+<text x="1399.00" y="306.22" text-anchor="middle" font-size="12" fill="#19314D">observabilité</text>
+<text x="645.50" y="410.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">PostgreSQL</text>
+<text x="645.50" y="424.90" text-anchor="middle" font-size="12" fill="#19314D">orders · inventory · payments · auth · ops</text>
+<text x="1056.50" y="410.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">MongoDB</text>
+<text x="1056.50" y="424.90" text-anchor="middle" font-size="12" fill="#19314D">catalog.products</text>
+<text x="1248.00" y="410.26" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Générateur de clics</text>
+<text x="1248.00" y="424.90" text-anchor="middle" font-size="12" fill="#19314D">Simulation visiteurs</text>
+<text x="521.50" y="575.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">PySpark batch</text>
+<text x="521.50" y="590.40" text-anchor="middle" font-size="12" fill="#19314D">Lecture JDBC de six tables</text>
+<text x="757.00" y="575.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Relais outbox</text>
+<text x="757.00" y="590.40" text-anchor="middle" font-size="12" fill="#19314D">Commandes et stock</text>
+<text x="984.00" y="575.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Apache Kafka</text>
+<text x="984.00" y="590.40" text-anchor="middle" font-size="12" fill="#19314D">Événements : commandes, stock, clics</text>
+<text x="1253.00" y="575.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Spark Structured Streaming</text>
+<text x="1253.00" y="590.40" text-anchor="middle" font-size="12" fill="#19314D">Kafka → Delta · checkpoints</text>
+<text x="498.50" y="765.44" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">raw</text>
+<text x="498.50" y="780.08" text-anchor="middle" font-size="12" fill="#19314D">Tables source et</text>
+<text x="498.50" y="794.72" text-anchor="middle" font-size="12" fill="#19314D">événements</text>
+<text x="743.50" y="765.44" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">staging</text>
+<text x="743.50" y="780.08" text-anchor="middle" font-size="12" fill="#19314D">Nettoyage · e-mail →</text>
+<text x="743.50" y="794.72" text-anchor="middle" font-size="12" fill="#19314D">email_code</text>
+<text x="981.00" y="772.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">curated</text>
+<text x="981.00" y="787.40" text-anchor="middle" font-size="12" fill="#19314D">Tables validées</text>
+<text x="1241.50" y="772.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">consumption</text>
+<text x="1241.50" y="787.40" text-anchor="middle" font-size="12" fill="#19314D">Ventes · stock · activité</text>
+<text x="648.00" y="718.42" text-anchor="start" font-size="13" fill="#17365A" font-weight="700">Transformations Spark batch et streaming</text>
+<text x="151.00" y="162.12" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Contrats et qualité</text>
+<text x="151.00" y="176.76" text-anchor="middle" font-size="12" fill="#19314D">ADR · OpenAPI / GraphQL</text>
+<text x="151.00" y="191.40" text-anchor="middle" font-size="12" fill="#19314D">JSON Schema · catalogue ·</text>
+<text x="151.00" y="206.04" text-anchor="middle" font-size="12" fill="#19314D">quarantaine</text>
+<text x="151.00" y="274.44" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Exécution et tests</text>
+<text x="151.00" y="289.08" text-anchor="middle" font-size="12" fill="#19314D">Docker Compose · market.py</text>
+<text x="151.00" y="303.72" text-anchor="middle" font-size="12" fill="#19314D">GitLab CI</text>
+<text x="151.00" y="386.44" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Métriques</text>
+<text x="151.00" y="401.08" text-anchor="middle" font-size="12" fill="#19314D">Traefik, services et Kafka</text>
+<text x="151.00" y="415.72" text-anchor="middle" font-size="12" fill="#19314D">Exporter</text>
+<text x="151.00" y="478.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Prometheus</text>
+<text x="151.00" y="493.40" text-anchor="middle" font-size="12" fill="#19314D">Collecte et alertes</text>
+<text x="151.00" y="573.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">OpenTelemetry Collector</text>
+<text x="151.00" y="588.40" text-anchor="middle" font-size="12" fill="#19314D">Réception OTLP</text>
+<text x="151.00" y="659.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Tempo</text>
+<text x="151.00" y="674.40" text-anchor="middle" font-size="12" fill="#19314D">Stockage des traces</text>
+<text x="151.00" y="773.76" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Grafana</text>
+<text x="151.00" y="788.40" text-anchor="middle" font-size="12" fill="#19314D">Métriques et traces</text>
+<text x="35.00" y="898.42" text-anchor="start" font-size="13" fill="#17365A" font-weight="700">Bleu continu : routage API · Bleu pointillé : appel de vérification à Auth · Gris pointillé : télémétrie · Vert : JDBC · Violet : Kafka · Orange : lecture analytique</text>
+<text x="35.00" y="934.08" text-anchor="start" font-size="12" fill="#17365A" font-weight="700">Les flèches du Lakehouse résument ses quatre zones. Les flux continus publient aussi directement les relevés destinés au Dashboard.</text>
+<text x="504.00" y="132.44" text-anchor="middle" font-size="12" fill="#19314D" font-weight="700">Navigateur</text>
+<text x="504.00" y="147.08" text-anchor="middle" font-size="12" fill="#19314D">Client ou utilisateur</text>
+<text x="504.00" y="161.72" text-anchor="middle" font-size="12" fill="#19314D">métier</text>
+<text x="315.00" y="362.10" text-anchor="start" font-size="15" fill="#17365A" font-weight="700">SOURCES &amp; STOCKAGE</text>
+<text x="309.00" y="528.10" text-anchor="start" font-size="15" fill="#17365A" font-weight="700">INGESTION</text>
+<text x="308.50" y="686.10" text-anchor="start" font-size="15" fill="#17365A" font-weight="700">LAKEHOUSE</text>
+<rect x="787.10" y="166.00" width="180.80" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="877.50" y="176.00" text-anchor="middle" font-size="10" fill="#365C8A">Appels API · gateway:80 (Docker)</text>
+<rect x="509.27" y="239.00" width="170.00" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="594.27" y="249.00" text-anchor="middle" font-size="10" fill="#365C8A">Vérification JWT (ForwardAuth)</text>
+<rect x="987.90" y="239.00" width="45.80" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="1010.80" y="249.00" text-anchor="middle" font-size="10" fill="#365C8A">GraphQL</text>
+<rect x="461.45" y="456.75" width="94.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="508.65" y="466.75" text-anchor="middle" font-size="10" fill="#197554">JDBC · svc_batch</text>
+<rect x="454.95" y="626.75" width="72.80" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="491.35" y="636.75" text-anchor="middle" font-size="10" fill="#197554">Tables Delta</text>
+<rect x="719.79" y="456.75" width="78.20" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="758.89" y="466.75" text-anchor="middle" font-size="10" fill="#794AAA">lignes outbox</text>
+<rect x="830.20" y="564.00" width="29.60" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="845.00" y="574.00" text-anchor="middle" font-size="10" fill="#794AAA">JSON</text>
+<rect x="1126.00" y="482.50" width="35.00" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="1143.50" y="492.50" text-anchor="middle" font-size="10" fill="#794AAA">clics</text>
+<rect x="1105.80" y="564.00" width="40.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="1126.00" y="574.00" text-anchor="middle" font-size="10" fill="#794AAA">topics</text>
+<rect x="820.80" y="666.00" width="94.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="868.00" y="676.00" text-anchor="middle" font-size="10" fill="#794AAA">événements Delta</text>
+<rect x="1467.00" y="523.00" width="62.00" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="1498.00" y="533.00" text-anchor="middle" font-size="10" fill="#A85919">MinIO / S3</text>
+<rect x="130.80" y="424.50" width="40.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="151.00" y="434.50" text-anchor="middle" font-size="10" fill="#546679">scrape</text>
+<rect x="136.20" y="605.00" width="29.60" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="151.00" y="615.00" text-anchor="middle" font-size="10" fill="#546679">OTLP</text>
+<rect x="130.80" y="705.00" width="40.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="151.00" y="715.00" text-anchor="middle" font-size="10" fill="#546679">traces</text>
+<rect x="12.80" y="614.50" width="40.40" height="13.20" rx="3" fill="white" opacity=".92"/>
+<text x="33.00" y="624.50" text-anchor="middle" font-size="10" fill="#546679">PromQL</text>
+<rect x="600.20" y="128.00" width="83.60" height="25.40" rx="3" fill="white" opacity=".92"/>
+<text x="642.00" y="138.00" text-anchor="middle" font-size="10" fill="#365C8A">Web</text>
+<text x="642.00" y="150.20" text-anchor="middle" font-size="10" fill="#365C8A">localhost:3000</text>
+<rect x="1082.26" y="181.25" width="138.68" height="14.52" rx="3" fill="white" opacity=".92"/>
+<text x="1151.60" y="192.25" text-anchor="middle" font-size="11" fill="#365C8A">Appels API via Next.js</text>
+</svg>

@@ -1,0 +1,20 @@
+Circuit breaker d'orders-service — 2026-12-15 17:33:36
+Réglages : ouverture à 50 % d'échecs dès 3 appels, essai de refermeture après 10 s,
+2 nouvelles tentatives avec backoff exponentiel + jitter, bulkhead à 10 appels simultanés
+(services/orders-service/src/clients/httpClient.ts, variables CIRCUIT_* et HTTP_*).
+
+1. État initial : circuits {'stock': 'closed', 'payment': 'closed', 'auth': 'closed'} ; produit 261 : 16025 disponible(s)
+2. Arrêt de payment-service
+3. Commandes par la gateway, paiement coupé, jusqu'à l'ouverture du circuit :
+   commande 1 : HTTP 503 en   4957 ms | circuit closed | payment-service injoignable : Connect Timeout Error (attempted address: payment-service:3000, timeout: 1000ms)
+   commande 2 : HTTP 503 en   4525 ms | circuit closed | payment-service injoignable : Connect Timeout Error (attempted address: payment-service:3000, timeout: 1000ms)
+   commande 3 : HTTP 503 en   4523 ms | circuit closed | payment-service injoignable : Connect Timeout Error (attempted address: payment-service:3000, timeout: 1000ms)
+   commande 4 : HTTP 503 en   4964 ms | circuit open   | Circuit ouvert vers payment-service : appel impossible pour le moment.
+   commande 5 : HTTP 503 en    111 ms | circuit open   | Circuit ouvert vers payment-service : appel impossible pour le moment.
+   commande 6 : HTTP 503 en    116 ms | circuit open   | Circuit ouvert vers payment-service : appel impossible pour le moment.
+4. Circuits vus par orders-service (/ready) : {'stock': 'closed', 'payment': 'open', 'auth': 'closed'}
+   Prometheus : circuit_breaker_state{dependency="payment-service"} = 1 (1 = ouvert ; l'alerte CircuitOuvert se déclenche au bout de 30 s)
+   Stock du produit 261 : 16025 disponible(s) (avant : 16025) — la saga a rendu chaque réservation
+5. Redémarrage de payment-service
+   commande d'essai (circuit semi-ouvert) : HTTP 201 en 116 ms — ORD-00130267 PAID
+   Circuits après l'essai : {'stock': 'closed', 'payment': 'closed', 'auth': 'closed'}

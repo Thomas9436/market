@@ -1,0 +1,195 @@
+# =============================================================================
+# Catalogue produits — API GraphQL (catalog-service, MongoDB `catalog.products`)
+# Contrat écrit AVANT le code (contract-first) : le service le charge au
+# démarrage et refuse de démarrer si un résolveur ou un droit manque.
+# =============================================================================
+# Équivalent GraphQL de `x-required-roles` des contrats OpenAPI : les droits sont
+# déclarés ICI, champ par champ, et lus par src/security/requireRoles.ts.
+# Un tableau vide = accessible sans jeton. Tout champ de Query ou Mutation DOIT
+# porter la directive, sinon le service s'arrête au démarrage (pas de champ
+# ouvert par oubli).
+directive @requireRoles(roles: [Role!]!) on FIELD_DEFINITION
+
+"Les 5 rôles du projet (schéma PostgreSQL `auth`, revendication `roles` du JWT)."
+enum Role {
+  admin
+  catalog_manager
+  analyst
+  logistics
+  service_account
+}
+
+enum ProductStatus {
+  "En vente."
+  active
+  "Archivé : plus commandable, conservé pour l'historique des commandes."
+  inactive
+}
+
+"Date ISO 8601 avec fuseau (ex. 2026-11-23T19:56:24+01:00)."
+scalar DateTime
+
+"""
+Caractéristiques libres, différentes selon la catégorie (taille et couleur pour
+un vêtement, autonomie et capacité pour un téléphone). C'est la raison du choix
+de MongoDB pour le catalogue (ADR-003).
+"""
+scalar ProductAttributes
+
+type Rating {
+  average: Float!
+  count: Int!
+}
+
+type Product {
+  "Identifiant partagé avec PostgreSQL (lien logique, entier positif)."
+  productId: Int!
+  sku: String!
+  name: String!
+  slug: String!
+  brand: String!
+  category: String!
+  subcategory: String
+  description: String
+  "Prix en CENTIMES (entier) : même règle que dans PostgreSQL."
+  priceCents: Int!
+  currency: String!
+  status: ProductStatus!
+  attributes: ProductAttributes!
+  tags: [String!]!
+  rating: Rating
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+}
+
+"Page de résultats : le total permet au dashboard d'afficher « 1-20 sur 300 »."
+type ProductPage {
+  items: [Product!]!
+  total: Int!
+  limit: Int!
+  offset: Int!
+}
+
+type CategoryCount {
+  category: String!
+  total: Int!
+  activeCount: Int!
+}
+
+type DeleteResult {
+  productId: Int!
+  deleted: Boolean!
+  "Lignes de stock supprimées par le Stock à la demande du catalogue."
+  stockLinesRemoved: Boolean!
+}
+
+type Health {
+  status: String!
+  service: String!
+  version: String!
+  mongodb: String!
+}
+
+input CreateProductInput {
+  """
+  Clé d'idempotence fournie par l'appelant (1 à 128 caractères parmi
+  `A-Z a-z 0-9 _ -`), équivalent GraphQL de l'en-tête `Idempotency-Key` des
+  contrats REST. Rejouer `createProduct` avec le MÊME requestId ne crée jamais
+  un second produit : l'appel reprend la création interrompue (stock non
+  confirmé) ou renvoie le produit déjà créé. Le même requestId avec des
+  données différentes est refusé (`REQUEST_ID_REUSED`).
+  """
+  requestId: ID!
+  "Facultatif : calculé (dernier identifiant + 1) si absent."
+  productId: Int
+  sku: String!
+  name: String!
+  brand: String!
+  category: String!
+  subcategory: String
+  description: String
+  priceCents: Int!
+  attributes: ProductAttributes
+  tags: [String!]
+  """
+  Stock initial créé par le Stock (`POST /v1/inventory`) dans la foulée :
+  c'est la saga « createProduct ». Omettre = aucune ligne de stock créée.
+  """
+  initialStock: InitialStockInput
+}
+
+input InitialStockInput {
+  warehouseId: Int!
+  quantity: Int!
+  safetyStock: Int
+}
+
+"Tous les champs sont facultatifs : seuls ceux fournis sont modifiés."
+input UpdateProductInput {
+  name: String
+  brand: String
+  category: String
+  subcategory: String
+  description: String
+  priceCents: Int
+  status: ProductStatus
+  attributes: ProductAttributes
+  tags: [String!]
+}
+
+type Query {
+  "Un produit par son identifiant."
+  product(productId: Int!): Product
+    @requireRoles(roles: [admin, catalog_manager, analyst, logistics, service_account])
+
+  """
+  Plusieurs produits en UN appel : utilisé par orders-service pour valoriser une
+  commande (prix et statut au moment de la commande). Les identifiants inconnus
+  sont simplement absents de la réponse.
+  """
+  products(ids: [Int!]!): [Product!]!
+    @requireRoles(roles: [admin, catalog_manager, analyst, logistics, service_account])
+
+  "Recherche plein texte (index texte MongoDB) + filtres catégorie et statut."
+  searchProducts(
+    text: String
+    category: String
+    status: ProductStatus
+    limit: Int = 20
+    offset: Int = 0
+  ): ProductPage!
+    @requireRoles(roles: [admin, catalog_manager, analyst, logistics, service_account])
+
+  "Répartition par catégorie, pour l'onglet Catalogue du dashboard."
+  categories: [CategoryCount!]!
+    @requireRoles(roles: [admin, catalog_manager, analyst, logistics])
+
+  "Sonde publique (gateway, Docker, Prometheus) : aucune donnée métier."
+  health: Health! @requireRoles(roles: [])
+}
+
+type Mutation {
+  """
+  Crée un produit, puis — si `initialStock` est fourni — demande au Stock de
+  créer la ligne correspondante avec le jeton technique du catalogue.
+  Si le Stock refuse, le produit créé est supprimé : pas de produit sans stock.
+  """
+  createProduct(input: CreateProductInput!): Product!
+    @requireRoles(roles: [admin, catalog_manager])
+
+  updateProduct(productId: Int!, input: UpdateProductInput!): Product!
+    @requireRoles(roles: [admin, catalog_manager])
+
+  "Archive (status: inactive) : c'est la bonne façon de retirer un produit vendu."
+  archiveProduct(productId: Int!): Product!
+    @requireRoles(roles: [admin, catalog_manager])
+
+  """
+  Suppression définitive, réservée à `admin` : refusée (erreur
+  PRODUCT_HAS_HISTORY) si le produit a déjà un historique de stock ou des
+  réservations — c'est le Stock qui tranche (409 sur DELETE /v1/inventory).
+  """
+  deleteProduct(productId: Int!): DeleteResult!
+    @requireRoles(roles: [admin])
+}

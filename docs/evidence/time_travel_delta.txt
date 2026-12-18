@@ -1,0 +1,59 @@
+Time-travel Delta — 2026-12-15 17:36:23
+
+1. Publication d'une version de référence de curated/postgres/stock/
+   État avant le mouvement :
+   Table Delta : s3a://curated/postgres/stock/
+   Ligne observée : product_id=1, warehouse_id=1
+   Versions existantes : 7 (la plus récente est la 6)
+   Historique Delta (DESCRIBE HISTORY) :
+   +-------+-------------------+---------+
+   |version|timestamp          |operation|
+   +-------+-------------------+---------+
+   |6      |2026-12-15 16:39:01|WRITE    |
+   |5      |2026-12-15 16:30:07|WRITE    |
+   |4      |2026-12-15 16:27:38|WRITE    |
+   |3      |2026-12-15 16:20:29|WRITE    |
+   |2      |2026-12-15 16:17:47|WRITE    |
+   |1      |2026-12-15 16:02:15|WRITE    |
+   |0      |2026-12-15 15:45:06|WRITE    |
+   +-------+-------------------+---------+
+   Version courante (6)               : quantity=82  reserved=6  available=76  version SQL=5
+   Version précédente (5)             : quantity=82  reserved=5  available=77  version SQL=4
+   Lu à la date 2026-12-15 16:34:34   : quantity=82  reserved=5  available=77  version SQL=4
+   => Les deux versions portent la même quantité : le batch a republié la table sans qu'un mouvement l'ait modifiée.
+   Unités en stock, toutes lignes : version 5 = 323769, version 6 = 323819
+
+2. Mouvement de stock réel, passé par la gateway
+   PUT /v1/inventory/1 -> HTTP 200 : 82 -> 107 unités dans l'entrepôt 1
+
+3. Nouveau passage du batch : une nouvelle version Delta est écrite
+   État après le mouvement, et lecture de la version précédente :
+   Table Delta : s3a://curated/postgres/stock/
+   Ligne observée : product_id=1, warehouse_id=1
+   Versions existantes : 8 (la plus récente est la 7)
+   Historique Delta (DESCRIBE HISTORY) :
+   +-------+-------------------+---------+
+   |version|timestamp          |operation|
+   +-------+-------------------+---------+
+   |7      |2026-12-15 16:41:44|WRITE    |
+   |6      |2026-12-15 16:39:01|WRITE    |
+   |5      |2026-12-15 16:30:07|WRITE    |
+   |4      |2026-12-15 16:27:38|WRITE    |
+   |3      |2026-12-15 16:20:29|WRITE    |
+   |2      |2026-12-15 16:17:47|WRITE    |
+   |1      |2026-12-15 16:02:15|WRITE    |
+   |0      |2026-12-15 15:45:06|WRITE    |
+   +-------+-------------------+---------+
+   Version courante (7)               : quantity=107  reserved=6  available=101  version SQL=6
+   Version précédente (6)             : quantity=82  reserved=6  available=76  version SQL=5
+   Lu à la date 2026-12-15 16:40:22   : quantity=82  reserved=6  available=76  version SQL=5
+   => Le mouvement de stock est visible dans l'historique Delta : 82 -> 107 (+25 unités), et l'ancienne valeur reste lisible sans sauvegarde séparée.
+   Unités en stock, toutes lignes : version 6 = 323819, version 7 = 323844
+
+Ce que cela démontre :
+   - chaque passage du batch ajoute une version à la table Delta, sans écraser
+     l'histoire : `DESCRIBE HISTORY` les liste toutes ;
+   - `versionAsOf` et `timestampAsOf` redonnent l'état exact d'avant le mouvement,
+     sans restaurer de sauvegarde ;
+   - la table lue est celle du dashboard (curated/postgres/stock/), pas un jeu
+     fabriqué pour la démonstration.

@@ -1,0 +1,18 @@
+Répétition automatique de la démo — 2026-12-15 17:42
+Script : docs/soutenance/demo-10min.md · journaux : docs/evidence/repetition/
+
+min   étape                                                           durée  prévu  état
+1:00  écran : un client commande deux produits                           5s    90s  OK
+2:30  écran : commande > 200 € refusée, stock rendu                      4s    45s  OK
+3:30  écran : chiffres du jour qui montent, historique 30 jours         34s    90s  OK
+5:45  écran : réassort +50 depuis une alerte                            11s    60s  OK
+6:45  écran : badge « circuit payment-service : OUVERT »                24s    75s  OK
+6:45  terminal : circuit ouvert puis refermé                            50s    75s  OK
+8:00  écran : analyste : 403 du Stock et de l'onglet                    10s    45s  OK
+9:20  écran : commande de la coupure comptée, 0 doublon                176s   260s  OK
+9:20  terminal : arrêt brutal du flux et reprise au checkpoint         176s   260s  OK
+8:45  terminal : time-travel Delta (à lancer AVANT la soutenance)      375s    40s  OK (déborde)
+
+Durée totale : 9.9 min (la démo réelle en compte 10, avec la parole ;
+les durées « écran » incluent ~5 s de démarrage du navigateur et de connexion).
+trafic — Bilan : 128 payée(s) (8237.14 €), 23 refusée(s) et stock rendu, 21 autre(s). Les écrans se mettent à jour au prochain relevé (≈ 15 s à 1 min).

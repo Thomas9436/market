@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/order_created.json",
+  "title": "order_created",
+  "description": "Une commande vient d'être enregistrée en base. Publié par l'outbox d'orders-service, DANS la transaction qui crée la commande : pas de commande sans événement, pas d'événement sans commande. Alimente le compteur de commandes et le chiffre d'affaires du jour (onglet Vue d'ensemble).",
+  "x-topic": "market.orders.events",
+  "x-partition-key": "aggregate_id = order_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "order_created" },
+    "aggregate_type": { "const": "order" },
+    "payload": {
+      "type": "object",
+      "required": ["order_ref", "total_cents", "item_count", "total_quantity", "items"],
+      "properties": {
+        "order_ref": {
+          "description": "Référence lisible de la commande (ORD-00010001).",
+          "type": "string",
+          "pattern": "^ORD-[0-9]{8}$"
+        },
+        "customer_ref": {
+          "description": "Référence du client, PAS son email : un code opaque côté boutique.",
+          "type": ["string", "null"],
+          "maxLength": 64
+        },
+        "total_cents": {
+          "description": "Montant total en centimes (entier, comme en base).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "item_count": { "description": "Nombre de lignes de commande.", "type": "integer", "minimum": 1 },
+        "total_quantity": { "description": "Somme des quantités commandées.", "type": "integer", "minimum": 1 },
+        "items": {
+          "description": "Lignes de la commande. Sert au calcul de rupture proche par produit.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["product_id", "quantity"],
+            "properties": {
+              "product_id": { "type": "integer", "minimum": 1 },
+              "quantity": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "0f5b7a9e-6c1d-4d4a-9f2e-3b8c5a1d7e40",
+      "event_type": "order_created",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:14:32.118Z",
+      "producer": "orders-service",
+      "aggregate_type": "order",
+      "aggregate_id": "10001",
+      "payload": {
+        "order_ref": "ORD-00010001",
+        "customer_ref": "CUS-000142",
+        "total_cents": 8990,
+        "item_count": 2,
+        "total_quantity": 3,
+        "items": [
+          { "product_id": 12, "quantity": 2 },
+          { "product_id": 87, "quantity": 1 }
+        ]
+      }
+    }
+  ]
+}

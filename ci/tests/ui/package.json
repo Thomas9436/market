@@ -1,0 +1,12 @@
+{
+  "name": "market-tests-ui",
+  "private": true,
+  "description": "Parcours visuels de l'interface unique (ui/shop) avec Playwright : captures, erreurs console, requêtes en échec.",
+  "scripts": {
+    "test": "playwright test",
+    "captures": "playwright test --grep @captures"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

@@ -1,0 +1,103 @@
+# =============================================================================
+# Traefik — routes du dashboard data : API (data/dashboard-api/) et pages.
+#
+# Les onze routes de données sont PROTÉGÉES, et déclarées une par une (pas de
+# PathPrefix) : seule une route écrite ici est joignable depuis l'extérieur.
+# `protege` enchaîne les en-têtes de
+# sécurité, la limitation de débit et le ForwardAuth (401 ici si le jeton est
+# absent, invalide ou expiré). Le rôle, lui, est contrôlé par dashboard-api
+# d'après son contrat (403) — voir contracts/openapi/dashboard.v1.yaml.
+#
+# Les PAGES restent publiques : une page HTML ne contient aucune donnée, elle
+# demande un jeton à l'ouverture et appelle l'API avec. Protéger la page n'aurait
+# rien protégé — et interdirait d'afficher le formulaire de connexion.
+# =============================================================================
+http:
+  routers:
+    dashboard-summary:
+      rule: 'Path(`/api/v1/dashboard/summary`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-logistics:
+      rule: 'Path(`/api/v1/dashboard/logistics`)'
+      entryPoints:
+        - web
+      middlewares:
+        - protege
+        - strip-api
+      service: dashboard-api
+
+    dashboard-overview-orders:
+      rule: 'Path(`/api/v1/dashboard/overview/orders`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-alerts:
+      rule: 'Path(`/api/v1/dashboard/alerts`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-shop-activity:
+      rule: 'Path(`/api/v1/dashboard/shop-activity`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-stream:
+      rule: 'Path(`/api/v1/dashboard/stream`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-services:
+      rule: 'Path(`/api/v1/dashboard/services`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-services-timeseries:
+      rule: 'Path(`/api/v1/dashboard/services/timeseries`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-sales-history:
+      rule: 'Path(`/api/v1/dashboard/sales-history`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-lakehouse:
+      rule: 'Path(`/api/v1/dashboard/lakehouse`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    dashboard-order-journey:
+      rule: 'Path(`/api/v1/dashboard/order-journey`)'
+      entryPoints: [web]
+      middlewares: [protege, strip-api]
+      service: dashboard-api
+
+    # Les pages de transition `/overview.html` et `/logistics.html` ont été
+    # supprimées : leur contenu est devenu les onglets de `ui/shop/`
+    # (ADR-011). Il n'y a donc plus qu'un front, et il parle à ces routes.
+
+  middlewares:
+    # Le préfixe /api distingue les appels de données des pages servies par la
+    # même entrée ; dashboard-api, lui, expose /v1/dashboard/... sans préfixe.
+    strip-api:
+      stripPrefix:
+        prefixes:
+          - /api
+
+  services:
+    dashboard-api:
+      loadBalancer:
+        serversTransport: market
+        servers:
+          - url: "http://dashboard-api:8010"

@@ -1,0 +1,46 @@
+# Contexte de build : la racine du dépôt (le service copie son contrat depuis
+# contracts/). Voir docker-compose.yml : context: . + dockerfile: services/...
+# Image épinglée par digest : le tag node:22-alpine bouge.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS base
+# npm 10 (fourni par l'image) résout les dépendances optionnelles autrement et
+# refuse le package-lock.json produit par npm 11.
+ENV NPM_VERSION=11.6.2
+WORKDIR /app
+
+FROM base AS deps
+COPY services/catalog-service/package.json services/catalog-service/package-lock.json ./
+RUN npm install -g "npm@${NPM_VERSION}" && npm ci
+
+FROM deps AS build
+COPY services/catalog-service/tsconfig.json ./
+COPY services/catalog-service/src ./src
+RUN npm run build
+
+FROM base AS prod-deps
+COPY services/catalog-service/package.json services/catalog-service/package-lock.json ./
+RUN npm install -g "npm@${NPM_VERSION}" && npm ci --omit=dev && npm cache clean --force
+
+FROM base AS runtime
+ENV NODE_ENV=production
+
+# curl sert au HEALTHCHECK, absent de l'image alpine
+RUN apk add --no-cache curl
+
+COPY --from=prod-deps --chown=root:root /app/node_modules ./node_modules
+COPY --from=build     --chown=root:root /app/dist ./dist
+COPY --chown=root:root services/catalog-service/package.json ./
+COPY --chown=root:root contracts/graphql/catalog.graphql ./contracts/graphql/catalog.graphql
+
+USER node
+
+ENV PORT=3000 \
+    HOST=0.0.0.0 \
+    GRAPHQL_SCHEMA=/app/contracts/graphql/catalog.graphql
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3000/health || exit 1
+
+# node en PID 1 (pas npm) pour recevoir SIGTERM et permettre l'arrêt propre
+CMD ["node", "dist/index.js"]

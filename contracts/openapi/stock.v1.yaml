@@ -1,0 +1,1015 @@
+# Contrat de l'API Stock (service stock-service, schéma PostgreSQL `inventory`).
+#
+# Chargé au démarrage par fastify-openapi-glue : chaque `operationId` correspond
+# à une fonction de src/controllers/, et les entrées comme les sorties sont
+# validées contre ce fichier.
+#
+# `x-required-roles` est la source unique des droits : src/security/requireRole
+# la lit ici. Tableau vide = route publique (`security: []` obligatoire).
+#
+# JSON en camelCase, colonnes SQL en snake_case : conversion dans src/repositories/.
+openapi: 3.1.0
+
+info:
+  title: Market — API Stock
+  version: 1.0.0
+  description: |
+    Entrepôts, quantités disponibles et **réservations de la saga**.
+
+    Ce service ne connaît que son schéma PostgreSQL `inventory` (rôle `svc_inventory`)
+    et **n'appelle aucun autre service**. `productId` et `orderId` sont des **liens
+    logiques** : aucune clé étrangère vers le catalogue (MongoDB) ni vers les commandes.
+
+    Deux garanties portées par la base, pas par le code applicatif :
+    - **Idempotence** des réservations grâce à `UNIQUE (order_id, product_id, warehouse_id)` :
+      un retour en erreur réseau suivi d'un retry ne réserve jamais deux fois.
+    - **Impossible de survendre** : la base elle-même impose `reserved <= quantity` et
+      `quantity >= 0`, même en cas de bug applicatif.
+  contact:
+    name: Équipe Market
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: http://localhost:8080
+    description: Via la gateway Traefik (chemin normal, jeton vérifié à l'entrée)
+  - url: http://stock-service:3000
+    description: Appel direct entre conteneurs (réseau Docker interne)
+
+tags:
+  - name: Entrepôts
+    description: Capacité et taux de remplissage (onglet Logistique du dashboard)
+  - name: Stock
+    description: Quantités par produit, lecture et ajustement
+  - name: Réservations
+    description: Étape 1 de la saga de commande, et sa compensation
+  - name: Exploitation
+    description: Sondes de santé (publiques, utilisées par Docker et Kubernetes)
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ---------------------------------------------------------------- Entrepôts
+  /v1/warehouses:
+    get:
+      operationId: listWarehouses
+      summary: Liste les entrepôts avec leur taux de remplissage
+      description: |
+        Lit la vue `inventory.v_warehouse_fill` : `fillRatePct = unitsInStock / capacityUnits`.
+        Le statut passe à `SATURATION_PROCHE` au-delà du seuil propre à l'entrepôt
+        (`alertThresholdPct`, 90 % par défaut).
+      tags: [Entrepôts]
+      x-required-roles: [admin, analyst, logistics]
+      parameters:
+        - name: saturatedOnly
+          in: query
+          description: Ne renvoyer que les entrepôts au-delà de leur seuil d'alerte
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Liste des entrepôts actifs
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WarehouseFill"
+              examples:
+                deuxEntrepots:
+                  summary: Un entrepôt normal, un proche de la saturation
+                  value:
+                    items:
+                      - warehouseId: 1
+                        code: WH-PAR
+                        name: Entrepôt Paris Nord
+                        city: Gennevilliers
+                        region: Île-de-France
+                        capacityUnits: 120000
+                        alertThresholdPct: 90
+                        unitsInStock: 64210
+                        fillRatePct: 53.5
+                        status: NORMAL
+                      - warehouseId: 4
+                        code: WH-LYO
+                        name: Entrepôt Lyon Est
+                        city: Saint-Priest
+                        region: Auvergne-Rhône-Alpes
+                        capacityUnits: 60000
+                        alertThresholdPct: 85
+                        unitsInStock: 55140
+                        fillRatePct: 91.9
+                        status: SATURATION_PROCHE
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # -------------------------------------------------------------------- Stock
+  /v1/inventory:
+    post:
+      operationId: createInventoryLine
+      summary: Crée la ligne de stock d'un nouveau produit
+      description: |
+        Appelé à la création d'un produit dans le catalogue (le catalogue appelle le
+        Stock avec son jeton technique). Écrit aussi un mouvement `INITIAL_LOAD`.
+
+        **Idempotent sur la clé `(productId, warehouseId)`** : rejouer la même requête
+        à l'identique renvoie `200` au lieu de `201`, avec la ligne existante.
+
+        Réservé à `admin` et aux **comptes techniques** : c'est `catalog-service` qui
+        appelle cette route avec son jeton `service_account` lors de la création d'un
+        produit. Un `catalog_manager` passe donc par le catalogue, jamais par le Stock
+        en direct (moindre privilège).
+      tags: [Stock]
+      x-required-roles: [admin, service_account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInventoryLineRequest"
+            examples:
+              nouveauProduit:
+                value:
+                  productId: 301
+                  warehouseId: 1
+                  quantity: 500
+                  safetyStock: 20
+      responses:
+        "201":
+          description: Ligne de stock créée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLine"
+        "200":
+          description: La ligne existait déjà à l'identique (requête rejouée)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLine"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: L'entrepôt demandé n'existe pas
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: La ligne existe déjà avec des valeurs différentes
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/inventory/low-stock:
+    get:
+      operationId: listLowStock
+      summary: Produits en tension de stock
+      description: |
+        Produits dont `available <= safetyStock` dans au moins un entrepôt.
+        Sert l'alerte « bientôt en rupture » de l'onglet Vue d'ensemble.
+        Utilise l'index **partiel** `idx_stock_low` (seules les lignes en tension
+        sont indexées) : cette requête reste rapide sur l'ensemble du stock.
+
+        Déclarée avant `/v1/inventory/{productId}` : `low-stock` est un chemin fixe,
+        jamais interprété comme un identifiant de produit.
+      tags: [Stock]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: warehouseId
+          in: query
+          description: Restreindre à un entrepôt
+          required: false
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Lignes de stock en tension, les plus critiques d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StockLine"
+              examples:
+                enTension:
+                  value:
+                    items:
+                      - productId: 42
+                        warehouseId: 2
+                        quantity: 12
+                        reserved: 9
+                        available: 3
+                        safetyStock: 10
+                        version: 37
+                        updatedAt: "2026-11-13T09:12:04.182+01:00"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/inventory/{productId}:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
+      operationId: getInventory
+      summary: Stock d'un produit (détail par entrepôt + total)
+      description: |
+        Le total vient de la vue `inventory.v_product_availability`, le détail de
+        `inventory.stock`. L'en-tête `ETag` renvoie la version de la ligne lorsqu'un
+        seul entrepôt est concerné : à réutiliser dans `If-Match` du `PUT`.
+      tags: [Stock]
+      x-required-roles: [admin, catalog_manager, analyst, logistics, service_account]
+      responses:
+        "200":
+          description: Stock du produit
+          headers:
+            ETag:
+              description: Version de la ligne (verrou optimiste), si un seul entrepôt
+              required: false
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductInventory"
+              examples:
+                deuxEntrepots:
+                  value:
+                    productId: 42
+                    quantity: 420
+                    reserved: 35
+                    available: 385
+                    safetyStock: 20
+                    lowSomewhere: false
+                    warehouses:
+                      - warehouseId: 1
+                        quantity: 300
+                        reserved: 30
+                        available: 270
+                        safetyStock: 10
+                        version: 12
+                        updatedAt: "2026-11-13T09:12:04.182+01:00"
+                      - warehouseId: 2
+                        quantity: 120
+                        reserved: 5
+                        available: 115
+                        safetyStock: 10
+                        version: 4
+                        updatedAt: "2026-11-12T17:40:11.004+01:00"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    put:
+      operationId: updateInventory
+      summary: Ajuste la quantité d'un produit dans un entrepôt (verrou optimiste)
+      description: |
+        Correction d'inventaire (réassort, casse, erreur de comptage) : écrit un
+        mouvement `ADJUSTMENT` dans `inventory.stock_movements` avec la référence fournie.
+
+        **Verrou optimiste obligatoire** : l'en-tête `If-Match` doit contenir la
+        `version` lue juste avant. Si quelqu'un d'autre a modifié la ligne entre-temps,
+        la réponse est **412** et rien n'est écrit — le client relit puis réessaie.
+        Cette route ne touche jamais `reserved` : les réservations passent par la saga.
+      tags: [Stock]
+      x-required-roles: [admin, logistics, service_account]
+      parameters:
+        - $ref: "#/components/parameters/IfMatchVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInventoryRequest"
+            examples:
+              reassort:
+                summary: Réassort de 200 unités à Paris
+                value:
+                  warehouseId: 1
+                  quantity: 620
+                  reason: ADJUSTMENT
+                  reference: INV-2026-11-13-001
+      responses:
+        "200":
+          description: Quantité mise à jour (la version a été incrémentée)
+          headers:
+            ETag:
+              description: Nouvelle version de la ligne
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLine"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            La nouvelle quantité est inférieure au stock déjà réservé
+            (`reserved <= quantity` ne serait plus vrai).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "428":
+          description: En-tête `If-Match` absent (obligatoire pour écrire)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    delete:
+      operationId: deleteInventoryLine
+      summary: Supprime les lignes de stock d'un produit
+      description: |
+        **Refusé (409) dès que le produit a laissé une trace** : réservation active,
+        réservation passée, ou simple **mouvement de stock**. On ne supprime jamais
+        l'historique — le produit est archivé côté catalogue (`status = inactive`).
+
+        En pratique, la suppression ne réussit que pour une ligne **qui n'a jamais
+        bougé** (créée avec `quantity: 0`, puis abandonnée). Ce n'est pas une
+        limitation du code mais du schéma, et c'est voulu : `inventory.stock_movements`
+        référence `inventory.stock` **sans `ON DELETE CASCADE`**, et le rôle
+        `svc_inventory` n'a pas le droit de supprimer un mouvement. La base refuserait
+        donc l'effacement même si le code essayait.
+
+        Réservé à `admin` et aux **comptes techniques** (appel par `catalog-service`),
+        comme la création : un `catalog_manager` agit sur le catalogue, pas sur le Stock.
+      tags: [Stock]
+      x-required-roles: [admin, service_account]
+      responses:
+        "204":
+          description: Lignes de stock supprimées
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            Suppression refusée, différenciée par `type` :
+            - `stock-in-use` : réservation active sur le produit ;
+            - `stock-has-history` : le produit a déjà bougé (mouvements journalisés)
+              ou a déjà été commandé.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                historique:
+                  value:
+                    type: https://market.local/problems/stock-has-history
+                    title: Historique de stock existant
+                    status: 409
+                    detail: "42 a un historique de 12 mouvement(s) de stock : suppression refusée, archivez le produit (status = inactive). L'historique n'est jamais effacé."
+                    instance: /v1/inventory/42
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                dejaReserve:
+                  value:
+                    type: https://market.local/problems/stock-in-use
+                    title: Produit encore utilisé
+                    status: 409
+                    detail: "2 réservation(s) active(s) sur 42 : suppression refusée, archivez le produit."
+                    instance: /v1/inventory/42
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # ------------------------------------------------------------- Réservations
+  /v1/inventory/reservations:
+    post:
+      operationId: createReservation
+      summary: Réserve le stock d'une commande (étape 1 de la saga)
+      description: |
+        **Tout ou rien, dans UNE transaction.** Pour chaque ligne :
+        `SELECT … FOR UPDATE` sur les lignes de stock candidates, puis choix de
+        l'entrepôt **de la région de livraison d'abord**, sinon les autres par
+        disponibilité décroissante. Si une seule ligne ne peut pas être servie,
+        toute la transaction est annulée (`409`) : aucune réservation partielle.
+
+        **Idempotent** grâce à `UNIQUE (order_id, product_id, warehouse_id)` :
+        rejouer la même requête renvoie `200` avec les réservations existantes,
+        sans réserver une seconde fois. C'est ce qui rend les retries du service
+        Commandes sans danger.
+
+        Une réservation `RESERVED` expire (`expiresAt`, 15 min) : filet de sécurité
+        si la saga s'interrompt entre la réservation et le paiement.
+      tags: [Réservations]
+      x-required-roles: [admin, service_account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReservationRequest"
+            examples:
+              deuxLignes:
+                value:
+                  orderId: 10042
+                  preferredRegion: Île-de-France
+                  items:
+                    - productId: 42
+                      quantity: 2
+                    - productId: 108
+                      quantity: 1
+      responses:
+        "201":
+          description: Stock réservé pour toute la commande
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationSet"
+              examples:
+                reserve:
+                  value:
+                    orderId: 10042
+                    status: RESERVED
+                    expiresAt: "2026-11-13T09:27:04.182+01:00"
+                    reservations:
+                      - reservationId: 8f14e45f-ea11-4c4d-9f3a-1b2c3d4e5f60
+                        productId: 42
+                        warehouseId: 1
+                        quantity: 2
+                        status: RESERVED
+                      - reservationId: 1d3f8a2b-77c9-4a10-8e55-9c0b1a2d3e4f
+                        productId: 108
+                        warehouseId: 1
+                        quantity: 1
+                        status: RESERVED
+        "200":
+          description: Réservations déjà présentes pour cette commande (requête rejouée)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationSet"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: |
+            Stock insuffisant pour au moins une ligne : **rien** n'a été réservé.
+            Le détail indique les produits en cause et la quantité disponible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                stockInsuffisant:
+                  value:
+                    type: https://market.local/problems/insufficient-stock
+                    title: Stock insuffisant
+                    status: 409
+                    detail: "42 : 2 demandé(s), 1 disponible. Aucune réservation effectuée."
+                    instance: /v1/inventory/reservations
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    shortages:
+                      - productId: 42
+                        requested: 2
+                        available: 1
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/inventory/reservations/{orderId}/release:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      operationId: releaseReservation
+      summary: Rend le stock d'une commande (compensation de la saga)
+      description: |
+        Appelé par le service Commandes **quand le paiement est refusé** :
+        `RESERVED -> RELEASED`, `reserved` diminué d'autant.
+
+        **Idempotent** : si les réservations sont déjà `RELEASED`, la réponse reste
+        `200` et le stock n'est pas rendu deux fois.
+      tags: [Réservations]
+      x-required-roles: [admin, service_account]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 60
+                  description: Motif de la compensation (journalisé)
+            examples:
+              paiementRefuse:
+                value:
+                  reason: payment_refused
+      responses:
+        "200":
+          description: Stock rendu (ou déjà rendu)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationSet"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Aucune réservation pour cette commande
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: "Réservations déjà consommées (expédiées) : impossible de rendre"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/inventory/reservations/{orderId}/consume:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      operationId: consumeReservation
+      summary: Consomme les réservations à l'expédition
+      description: |
+        `RESERVED -> CONSUMED` : la marchandise quitte l'entrepôt. `quantity` **et**
+        `reserved` diminuent, et un mouvement `SALE` est journalisé (source du flux
+        Kafka vers le Data Lake). Idempotent.
+      tags: [Réservations]
+      x-required-roles: [admin, logistics, service_account]
+      responses:
+        "200":
+          description: Réservations consommées (ou déjà consommées)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationSet"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Aucune réservation pour cette commande
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Réservations déjà rendues (`RELEASED`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # -------------------------------------------------------------- Exploitation
+  /health:
+    get:
+      operationId: getHealth
+      summary: Le service est-il vivant ?
+      description: Ne touche pas la base. Utilisé par le `HEALTHCHECK` du conteneur.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Service vivant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      operationId: getReady
+      summary: Le service peut-il servir du trafic ?
+      description: Vérifie que PostgreSQL répond (`SELECT 1`) et que le pool n'est pas saturé.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Prêt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Base injoignable — ne pas envoyer de trafic
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT **RS256** émis par `auth-service`, validé via sa JWKS
+        (`GET /.well-known/jwks.json`). Claims utilisés : `sub`, `roles`, `exp`.
+        La gateway rejette déjà les jetons absents ou invalides (401) ; le service
+        revérifie malgré tout (défense en profondeur) et contrôle le rôle (403).
+
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      description: Identifiant catalogue du produit
+      schema:
+        $ref: "#/components/schemas/ProductId"
+      example: 42
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Identifiant interne de la commande (lien logique vers `orders.orders`)
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 10042
+    IfMatchVersion:
+      name: If-Match
+      in: header
+      # Volontairement `required: false` dans le SCHÉMA, alors que l'en-tête est
+      # **obligatoire** côté service. Raison : si on le déclarait requis ici, la
+      # validation du contrat rejetterait son absence en **400**, alors que le
+      # code correct pour une précondition manquante est **428** (RFC 6585), que
+      # le service renvoie lui-même. Une valeur présente mais non numérique reste
+      # un 400.
+      required: false
+      description: |
+        Version de la ligne de stock lue juste avant (verrou optimiste).
+        **Obligatoire** : son absence donne `428 Precondition Required`.
+        Renvoyée par `GET /v1/inventory/{productId}` dans l'en-tête `ETag`.
+      schema:
+        type: string
+      example: "12"
+
+  schemas:
+    ProductId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      examples: [42]
+
+    WarehouseFill:
+      type: object
+      additionalProperties: false
+      required:
+        [warehouseId, code, name, city, region, capacityUnits, alertThresholdPct, unitsInStock, fillRatePct, status]
+      properties:
+        warehouseId: { type: integer, minimum: 1 }
+        code:
+          type: string
+          pattern: "^WH-[A-Z]{3}(-[A-Z])?$"
+        name: { type: string, maxLength: 80 }
+        city: { type: string, maxLength: 80 }
+        region: { type: string, maxLength: 60 }
+        capacityUnits: { type: integer, minimum: 1 }
+        alertThresholdPct: { type: number, minimum: 50, maximum: 100 }
+        unitsInStock: { type: integer, minimum: 0 }
+        fillRatePct:
+          type: number
+          minimum: 0
+          description: "`unitsInStock / capacityUnits × 100`, arrondi à 0,1 %"
+        status:
+          type: string
+          enum: [NORMAL, SATURATION_PROCHE]
+          description: "`SATURATION_PROCHE` au-delà de `alertThresholdPct`"
+
+    StockLine:
+      type: object
+      additionalProperties: false
+      required: [productId, warehouseId, quantity, reserved, available, safetyStock, version, updatedAt]
+      properties:
+        productId: { $ref: "#/components/schemas/ProductId" }
+        warehouseId: { type: integer, minimum: 1 }
+        quantity:
+          type: integer
+          minimum: 0
+          description: Quantité physiquement présente
+        reserved:
+          type: integer
+          minimum: 0
+          description: Quantité promise à des commandes en cours (jamais > `quantity`)
+        available:
+          type: integer
+          minimum: 0
+          description: "`quantity - reserved` (colonne calculée par PostgreSQL, lecture seule)"
+          readOnly: true
+        safetyStock:
+          type: integer
+          minimum: 0
+          description: Seuil en dessous duquel le produit est « en tension »
+        version:
+          type: integer
+          minimum: 0
+          description: Verrou optimiste, incrémenté à chaque écriture
+        updatedAt: { type: string, format: date-time }
+
+    ProductInventory:
+      type: object
+      additionalProperties: false
+      required: [productId, quantity, reserved, available, safetyStock, lowSomewhere, warehouses]
+      properties:
+        productId: { $ref: "#/components/schemas/ProductId" }
+        quantity: { type: integer, minimum: 0 }
+        reserved: { type: integer, minimum: 0 }
+        available: { type: integer, minimum: 0 }
+        safetyStock: { type: integer, minimum: 0 }
+        lowSomewhere:
+          type: boolean
+          description: Vrai si le produit est en tension dans au moins un entrepôt
+        warehouses:
+          type: array
+          description: Détail par entrepôt
+          items:
+            type: object
+            additionalProperties: false
+            required: [warehouseId, quantity, reserved, available, safetyStock, version, updatedAt]
+            properties:
+              warehouseId: { type: integer, minimum: 1 }
+              quantity: { type: integer, minimum: 0 }
+              reserved: { type: integer, minimum: 0 }
+              available: { type: integer, minimum: 0 }
+              safetyStock: { type: integer, minimum: 0 }
+              version: { type: integer, minimum: 0 }
+              updatedAt: { type: string, format: date-time }
+
+    CreateInventoryLineRequest:
+      type: object
+      additionalProperties: false
+      required: [productId, warehouseId, quantity]
+      properties:
+        productId: { $ref: "#/components/schemas/ProductId" }
+        warehouseId: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 0, maximum: 1000000 }
+        safetyStock: { type: integer, minimum: 0, maximum: 100000, default: 10 }
+
+    UpdateInventoryRequest:
+      type: object
+      additionalProperties: false
+      required: [warehouseId, quantity]
+      description: |
+        `quantity` est la **nouvelle valeur absolue**, pas un delta : le service calcule
+        le mouvement (`delta = nouvelle - ancienne`) et refuse un delta nul.
+      properties:
+        warehouseId: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 0, maximum: 1000000 }
+        safetyStock: { type: integer, minimum: 0, maximum: 100000 }
+        reason:
+          type: string
+          enum: [ADJUSTMENT, RESTOCK, RETURN]
+          default: ADJUSTMENT
+          description: Motif écrit dans `inventory.stock_movements`
+        reference:
+          type: string
+          maxLength: 40
+          description: Référence du document d'inventaire (traçabilité)
+
+    CreateReservationRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, items]
+      properties:
+        orderId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Commande à servir (lien logique)
+        preferredRegion:
+          type: string
+          maxLength: 60
+          description: |
+            Région de livraison : les entrepôts de cette région sont essayés d'abord
+            (livraison plus courte), puis les autres.
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, quantity]
+            properties:
+              productId: { $ref: "#/components/schemas/ProductId" }
+              quantity: { type: integer, minimum: 1, maximum: 99 }
+
+    ReservationSet:
+      type: object
+      additionalProperties: false
+      required: [orderId, status, reservations]
+      properties:
+        orderId: { type: integer, format: int64 }
+        status:
+          type: string
+          enum: [RESERVED, RELEASED, CONSUMED]
+          description: Statut commun aux lignes de la commande
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: Expiration automatique d'une réservation `RESERVED` (15 min)
+        reservations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [reservationId, productId, warehouseId, quantity, status]
+            properties:
+              reservationId: { type: string, format: uuid }
+              productId: { $ref: "#/components/schemas/ProductId" }
+              warehouseId: { type: integer, minimum: 1 }
+              quantity: { type: integer, minimum: 1 }
+              status:
+                type: string
+                enum: [RESERVED, RELEASED, CONSUMED]
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string, examples: [stock-service] }
+        version: { type: string, examples: ["1.0.0"] }
+        uptimeS: { type: integer, minimum: 0 }
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready] }
+        checks:
+          type: object
+          additionalProperties: false
+          required: [postgres]
+          properties:
+            postgres:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [up] }
+                latencyMs: { type: integer, minimum: 0 }
+                poolIdle: { type: integer, minimum: 0 }
+
+    Problem:
+      type: object
+      description: |
+        Erreur au format **RFC 9457** (`application/problem+json`), produit par
+        `src/exceptions/`. Aucune donnée sensible, aucune trace d'exécution.
+      additionalProperties: true
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: Identifiant stable du type d'erreur (documenté)
+          examples: [https://market.local/problems/insufficient-stock]
+        title: { type: string, examples: [Stock insuffisant] }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail:
+          type: string
+          description: Message lisible, destiné à l'équipe (pas au client final)
+        instance: { type: string, examples: [/v1/inventory/reservations] }
+        traceId:
+          type: string
+          description: Identifiant de trace OpenTelemetry — à donner au support
+          examples: [4bf92f3577b34da6a3ce929d0e0e4736]
+        errors:
+          type: array
+          description: Détail des champs invalides (erreurs de validation 400)
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+        shortages:
+          type: array
+          description: Produits manquants (erreur 409 de réservation)
+          items:
+            type: object
+            properties:
+              productId: { $ref: "#/components/schemas/ProductId" }
+              requested: { type: integer }
+              available: { type: integer }
+
+  responses:
+    BadRequest:
+      description: Requête invalide (validation du contrat)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            validation:
+              value:
+                type: https://market.local/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Le corps de la requête ne respecte pas le contrat.
+                instance: /v1/inventory/reservations
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                errors:
+                  - field: items.0.quantity
+                    message: doit être >= 1
+    Unauthorized:
+      description: |
+        Jeton absent, invalide ou expiré. Normalement déjà rejeté par la gateway ;
+        tout 401 est journalisé dans `ops.app_logs`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            sansJeton:
+              value:
+                type: https://market.local/problems/unauthorized
+                title: Authentification requise
+                status: 401
+                detail: Jeton Bearer absent ou invalide.
+                instance: /v1/warehouses
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    Forbidden:
+      description: |
+        Jeton valide mais rôle insuffisant au regard de `x-required-roles`.
+        Journalisé dans `ops.app_logs` (date, utilisateur, action).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            roleInsuffisant:
+              value:
+                type: https://market.local/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: "Rôle requis : admin, logistics ou service_account."
+                instance: /v1/inventory/42
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    NotFound:
+      description: Ressource inconnue
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            produitInconnu:
+              value:
+                type: https://market.local/problems/not-found
+                title: Ressource inconnue
+                status: 404
+                detail: Aucune ligne de stock pour 99999.
+                instance: /v1/inventory/99999
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PreconditionFailed:
+      description: |
+        Conflit de version (verrou optimiste) : la ligne a été modifiée entre la
+        lecture et l'écriture. Relire la ressource puis réessayer.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            versionObsolete:
+              value:
+                type: https://market.local/problems/version-conflict
+                title: Version obsolète
+                status: 412
+                detail: "If-Match 12 mais la version actuelle est 13 : relisez la ressource."
+                instance: /v1/inventory/42
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ServiceUnavailable:
+      description: |
+        Service momentanément indisponible (base injoignable, arrêt en cours).
+        L'en-tête `Retry-After` indique le délai conseillé avant de réessayer.
+      headers:
+        Retry-After:
+          description: Secondes à attendre avant un nouvel essai
+          required: false
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

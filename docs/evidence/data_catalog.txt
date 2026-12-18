@@ -1,0 +1,59 @@
+Catalogue de données du Lakehouse — 2026-12-15 16:59:02
+
+Partie écrite à la main : data/lakehouse/catalog/datasets.json
+Partie mesurée sur les tables Delta : version, date du dernier commit, lignes
+Publié dans consumption/catalog/data-catalog.json
+
+Catalogue de données — 2026-12-15T15:59:00.781822+00:00
+Jeu de données                                         Zone             Lignes  Version  Dernière mise à jour (UTC) Responsable
+raw/order-events                                       raw                   0        0  2026-12-15 15:35:24        Commandes
+raw/postgres/customers                                 raw              20 000        0  2026-12-15 15:37:59        Commandes
+raw/postgres/order_items                               raw             180 944        0  2026-12-15 15:37:41        Commandes
+raw/postgres/orders                                    raw             120 000        0  2026-12-15 15:37:09        Commandes
+raw/postgres/payments                                  raw             120 000        0  2026-12-15 15:38:27        Paiements
+raw/postgres/stock                                     raw               1 423        0  2026-12-15 15:36:20        Stock et logistique
+raw/postgres/warehouses                                raw                   6        0  2026-12-15 15:35:05        Stock et logistique
+raw/stock-events                                       raw                   0        0  2026-12-15 15:35:17        Stock et logistique
+staging/orders-live                                    staging               0        0  2026-12-15 15:38:43        Commandes
+staging/orders-paid-live                               staging               0        0  2026-12-15 15:38:49        Commandes
+staging/postgres/customers                             staging          20 000        0  2026-12-15 15:41:32        Commandes
+staging/postgres/order_items                           staging         180 944        0  2026-12-15 15:48:56        Commandes
+staging/postgres/orders                                staging         120 000        0  2026-12-15 15:46:58        Commandes
+staging/postgres/payments                              staging         120 000        0  2026-12-15 15:49:42        Paiements
+staging/postgres/stock                                 staging           1 423        0  2026-12-15 15:44:23        Stock et logistique
+staging/postgres/warehouses                            staging               6        0  2026-12-15 15:44:38        Stock et logistique
+staging/stock-live                                     staging               0        0  2026-12-15 15:38:43        Stock et logistique
+curated/postgres/customers                             curated          20 000        0  2026-12-15 15:42:54        Commandes
+curated/postgres/order_items                           curated         180 944        0  2026-12-15 15:49:26        Commandes
+curated/postgres/orders                                curated         120 000        0  2026-12-15 15:47:43        Commandes
+curated/postgres/payments                              curated         120 000        0  2026-12-15 15:50:02        Paiements
+curated/postgres/stock                                 curated           1 423        0  2026-12-15 15:45:06        Stock et logistique
+curated/postgres/warehouses                            curated               6        0  2026-12-15 15:45:12        Stock et logistique
+curated/quarantine/postgres/customers_invalid          curated               0        0  2026-12-15 15:42:42        Commandes
+curated/quarantine/postgres/order_items_invalid        curated               0        0  2026-12-15 15:49:16        Commandes
+curated/quarantine/postgres/orders_invalid             curated               0        0  2026-12-15 15:47:36        Commandes
+curated/quarantine/postgres/payments_invalid           curated               0        0  2026-12-15 15:49:56        Paiements
+curated/quarantine/postgres/stock_duplicate_keys       curated               0        0  2026-12-15 15:44:58        Stock et logistique
+curated/quarantine/postgres/stock_invalid              curated               0        0  2026-12-15 15:44:51        Stock et logistique
+curated/quarantine/postgres/warehouses_invalid         curated               0        0  2026-12-15 15:44:54        Stock et logistique
+consumption/inventory-current                          consumption           6        —  2026-12-15 15:47:43        Stock et logistique
+consumption/overview/orders-hourly                     consumption           0        0  2026-12-15 15:39:49        Commandes
+consumption/postgres/gross-sales-by-product-warehouse  consumption      86 106        0  2026-12-15 15:51:48        Analyse des ventes
+consumption/postgres/gross-sales-daily                 consumption         180        0  2026-12-15 15:51:40        Analyse des ventes
+consumption/postgres/gross-sales-lines                 consumption     160 292        0  2026-12-15 15:51:31        Analyse des ventes
+consumption/postgres/gross-sales-reconciliation        consumption           0        0  2026-12-15 15:51:10        Analyse des ventes et paiements
+consumption/postgres/warehouse-fill                    consumption           6        0  2026-12-15 15:45:20        Stock et logistique
+raw/click-events                                       raw                   0        0  2026-12-15 15:35:17        Boutique
+staging/shop-sessions                                  staging               0        0  2026-12-15 15:38:39        Boutique
+consumption/overview/summary.json                      consumption           —        —  2026-12-15 15:54:10        Analyse des ventes, stock et logistique
+consumption/overview/stock-alerts.json                 consumption           —        —  2026-12-15 15:58:20        Stock et logistique
+consumption/overview/orders-hourly.json                consumption           —        —  2026-12-15 15:41:18        Commandes
+consumption/overview/orders-daily-live.json            consumption           —        —  2026-12-15 15:58:36        Commandes
+consumption/overview/shop-activity.json                consumption           —        —  2026-12-15 15:58:08        Boutique
+consumption/overview/stream-health/commandes.json      consumption           —        —  2026-12-15 15:58:34        Exploitation
+consumption/overview/stream-health/stock.json          consumption           —        —  2026-12-15 15:58:39        Exploitation
+consumption/overview/stream-health/clics.json          consumption           —        —  2026-12-15 15:58:56        Exploitation
+consumption/overview/sales-history.json                consumption           —        —  2026-12-15 15:55:24        Équipe data
+39 table(s) Delta et 9 objet(s) JSON catalogués, dont 0 pas encore publié(s) sur ce poste.
+Aucune table Delta publiée hors catalogue : le catalogue est complet.
+Catalogue publié dans s3a://consumption/catalog/data-catalog.json

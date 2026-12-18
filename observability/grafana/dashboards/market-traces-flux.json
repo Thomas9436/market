@@ -1,0 +1,227 @@
+{
+ "uid": "market-traces-flux",
+ "title": "Market — traces et flux Kafka (volets 3 et 4)",
+ "description": "Ce que la plateforme fait circuler : messages Kafka, décalage des consommateurs, et chemin réel des requêtes vu par OpenTelemetry. Les traces elles-mêmes se lisent dans Explore, source de données Tempo.",
+ "tags": [
+  "market",
+  "volet-3",
+  "volet-4",
+  "traces"
+ ],
+ "timezone": "Europe/Paris",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "30s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Messages produits par seconde (par topic)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (topic) (rate(kafka_topic_partition_current_offset{topic=~\"market.*\"}[5m]))",
+     "legendFormat": "{{topic}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "wps"
+    },
+    "overrides": []
+   },
+   "description": "Débit du flux, vu du broker : progression de l'offset de fin de chaque partition. C'est la mesure demandée par le volet 4 (« messages/s »)."
+  },
+  {
+   "type": "timeseries",
+   "title": "Décalage des groupes de consommateurs (lag)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag)",
+     "legendFormat": "{{consumergroup}} — {{topic}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "description": "Messages produits qu'un groupe n'a pas encore lus. Les jobs Spark Structured Streaming n'apparaissent PAS ici : ils gardent leurs offsets dans leur checkpoint et ne les publient pas à Kafka. Leur retard est imprimé par `python market.py stream-stock`."
+  },
+  {
+   "type": "stat",
+   "title": "Messages dans les topics Market",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 8,
+    "h": 5
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (topic) (kafka_topic_partition_current_offset{topic=~\"market.*\"})",
+     "legendFormat": "{{topic}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "description": "Total cumulé depuis la création du topic (offset de fin)."
+  },
+  {
+   "type": "timeseries",
+   "title": "Appels vus par les traces (par service)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 7,
+    "w": 16,
+    "h": 5
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (service_name) (rate(traces_span_metrics_calls_total[5m]))",
+     "legendFormat": "{{service_name}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   },
+   "description": "Métriques dérivées des TRACES par le collecteur (connecteur spanmetrics). Complète les /metrics des services : on y voit aussi les appels de service à service, que personne ne compte côté HTTP d'entrée."
+  },
+  {
+   "type": "timeseries",
+   "title": "Durée des appels tracés (p95, par service)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket[5m])))",
+     "legendFormat": "{{service_name}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "description": "p95 calculé sur les spans, donc de bout en bout — gateway comprise."
+  },
+  {
+   "type": "timeseries",
+   "title": "Spans reçus et refusés par le collecteur",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 12,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(otelcol_receiver_accepted_spans_total[5m]))",
+     "legendFormat": "acceptés",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(otelcol_receiver_refused_spans_total[5m]))",
+     "legendFormat": "refusés",
+     "refId": "B"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(otelcol_exporter_send_failed_spans_total[5m]))",
+     "legendFormat": "non exportés",
+     "refId": "C"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Si « refusés » monte, le collecteur protège sa mémoire : il faut échantillonner. Si « non exportés » monte, Tempo ne suit pas."
+  }
+ ]
+}

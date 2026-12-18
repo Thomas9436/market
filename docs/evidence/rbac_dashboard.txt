@@ -1,0 +1,36 @@
+Droits de l'API Dashboard — 2026-12-08 20:04:26
+Source des droits : contracts/openapi/dashboard.v1.yaml (x-required-roles)
+
+1. Sans jeton, et avec un jeton bidon : la gateway répond 401 (ForwardAuth)
+   PASS  /v1/dashboard/alerts — sans jeton -> 401 (attendu 401)
+   PASS  /v1/dashboard/alerts — jeton bidon -> 401 (attendu 401)
+   PASS  /v1/dashboard/logistics — sans jeton -> 401 (attendu 401)
+   PASS  /v1/dashboard/logistics — jeton bidon -> 401 (attendu 401)
+   PASS  /v1/dashboard/overview/orders — sans jeton -> 401 (attendu 401)
+   PASS  /v1/dashboard/overview/orders — jeton bidon -> 401 (attendu 401)
+   PASS  /v1/dashboard/summary — sans jeton -> 401 (attendu 401)
+   PASS  /v1/dashboard/summary — jeton bidon -> 401 (attendu 401)
+
+2. Avec un jeton valide : 403 si le rôle n'est pas dans le contrat, sinon 200
+   PASS  /v1/dashboard/alerts — admin            -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/logistics — admin            -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/overview/orders — admin            -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/summary — admin            -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/alerts — catalog_manager  -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/logistics — catalog_manager  -> 403 (attendu 403)
+   PASS  /v1/dashboard/overview/orders — catalog_manager  -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/summary — catalog_manager  -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/alerts — analyst          -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/logistics — analyst          -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/overview/orders — analyst          -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/summary — analyst          -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/alerts — logistics        -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/logistics — logistics        -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/overview/orders — logistics        -> 200 (attendu 200 ou 503)
+   PASS  /v1/dashboard/summary — logistics        -> 200 (attendu 200 ou 503)
+
+3. Défense en profondeur : appel DIRECT au service, sans passer par la gateway
+   PASS  dashboard-api:8010 sans jeton -> 401 (le service ne fait pas confiance au réseau)
+
+4. Les refus sont tracés en base (ops.app_logs, rôle svc_dashboard)
+   PASS  2 refus journalisé(s) par dashboard-api depuis 10 minutes

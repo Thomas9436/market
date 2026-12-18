@@ -1,0 +1,5 @@
+warehouse_id,stock,capacity
+WH-01,95,100
+WH-02,30,100
+WH-03,90,100
+WH-04,10,0

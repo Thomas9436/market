@@ -1,0 +1,853 @@
+name: market
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: market-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Lancez 'python market.py env'}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Lancez 'python market.py env'}
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8 --data-checksums"
+      PG_SVC_ORDERS_PASSWORD: ${PG_SVC_ORDERS_PASSWORD:?}
+      PG_SVC_INVENTORY_PASSWORD: ${PG_SVC_INVENTORY_PASSWORD:?}
+      PG_SVC_PAYMENTS_PASSWORD: ${PG_SVC_PAYMENTS_PASSWORD:?}
+      PG_SVC_AUTH_PASSWORD: ${PG_SVC_AUTH_PASSWORD:?}
+      PG_SVC_CATALOG_PASSWORD: ${PG_SVC_CATALOG_PASSWORD:?}
+      PG_SVC_BATCH_PASSWORD: ${PG_SVC_BATCH_PASSWORD:?}
+      PG_SVC_DASHBOARD_PASSWORD: ${PG_SVC_DASHBOARD_PASSWORD:?}
+      PG_GRAFANA_READER_PASSWORD: ${PG_GRAFANA_READER_PASSWORD:?}
+      PG_MONITORING_PASSWORD: ${PG_MONITORING_PASSWORD:?}
+      TZ: Europe/Paris
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - track_io_timing=on
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_line_prefix=%m [%p] %u@%d app=%a
+      - -c
+      - max_connections=150
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - wal_level=replica
+    # Ports publiés sur 127.0.0.1 : rien n'est exposé au réseau. MARKET_BIND_IP
+    # n'existe que pour la CI, où la plateforme tourne dans le service dind et
+    # doit être jointe depuis le conteneur du job (MARKET_BIND_IP=0.0.0.0 là-bas,
+    # jamais en local).
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./data/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./data/postgres/sql:/work/sql:ro
+      - ./data/postgres/scripts:/work/scripts:ro
+      - ./data/postgres/tests:/work/tests:ro
+      - ./backups:/backups
+    healthcheck:
+      # -h 127.0.0.1 : pendant l'init, le serveur temporaire n'écoute pas en TCP,
+      # donc le conteneur ne devient healthy qu'une fois l'init terminée.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    networks: [market-net]
+
+  seeder:
+    build: ./data/generator
+    image: market/seeder:latest
+    container_name: market-seeder
+    restart: "no"
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      SEED_OUTPUT_DIR: /seed
+    volumes:
+      - ./data/seed:/seed
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [market-net]
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: market-pgadmin
+    profiles: [tools]
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@market.test}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - ./data/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - pgadmin:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [market-net]
+
+  minio:
+    image: ghcr.io/netvark/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Lancez 'python market.py env'}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Lancez 'python market.py env'}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${MINIO_API_PORT:-9000}:9000"
+      - "${MARKET_BIND_IP:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [market-net]
+
+  minio-init:
+    image: ghcr.io/netvark/mc:RELEASE.2025-08-13T08-35-41Z@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    entrypoint: ["/bin/sh", "/work/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Lancez 'python market.py env'}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Lancez 'python market.py env'}
+      MINIO_PIPELINE_USER: ${MINIO_PIPELINE_USER:?Lancez 'python market.py env'}
+      MINIO_PIPELINE_PASSWORD: ${MINIO_PIPELINE_PASSWORD:?Lancez 'python market.py env'}
+    volumes:
+      - ./data/minio:/work:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks: [market-net]
+
+  spark-minio:
+    profiles: [tools]
+    build: ./data/spark
+    init: true
+    entrypoint:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[2]
+      - /opt/market/minio_smoke.py
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_PIPELINE_USER:?Lancez 'python market.py env'}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PIPELINE_PASSWORD:?Lancez 'python market.py env'}
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Kafka en mode KRaft (sans ZooKeeper) : le journal des événements du projet.
+  # Un seul broker, c'est une plateforme locale — d'où les facteurs de
+  # réplication à 1. Le journal est sur un VOLUME : les messages survivent à un
+  # `down`/`up`, ce qui rend la relecture (et la démonstration du redémarrage
+  # sans perte du volet 4) possible.
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: market-kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # Le producteur idempotent d'orders-service en a besoin.
+      KAFKA_ENABLE_IDEMPOTENCE: "true"
+      # Les topics sont créés par kafka-init depuis data/kafka/topics.conf :
+      # personne ne doit pouvoir inventer un topic par une faute de frappe.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # /tmp par défaut dans cette image : on écrit le journal dans le volume.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      # --list échoue tant que le contrôleur KRaft n'est pas élu : c'est donc
+      # une vraie sonde de disponibilité, pas un simple test de port ouvert.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    networks: [market-net]
+
+  # Création idempotente des topics (partitions, rétention) au démarrage.
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: market-kafka-init
+    entrypoint: ["/bin/sh", "/work/init.sh"]
+    environment:
+      KAFKA_BOOTSTRAP: "kafka:9092"
+    volumes:
+      - ./data/kafka:/work:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Les trois flux temps réel, EN CONTINU (volet 4). Un conteneur par flux,
+  # deux jobs Spark par conteneur (ingestion Kafka -> raw, puis raw -> écran),
+  # tenus en écoute par data/streaming/spark-jobs/live.py : un job qui tombe est
+  # relancé seul et reprend à son checkpoint. Démarrés par `python market.py up`
+  # (ou `live`) ; `python market.py live --coupure` montre l'arrêt brutal puis
+  # la reprise sans perte ni doublon.
+  # ---------------------------------------------------------------------------
+  stream-orders:
+    &stream
+    build: ./data/spark
+    image: market/spark:latest
+    container_name: market-stream-orders
+    profiles: [live]
+    init: true
+    restart: unless-stopped
+    entrypoint: ["python3", "/work/live.py"]
+    command: ["orders_kafka_to_raw.py", "orders_stream_overview.py"]
+    environment:
+      # glibc ouvre une arène mémoire par thread : avec les dizaines de threads
+      # d'une JVM Spark, la mémoire résidente grossit sans fin. Deux suffisent.
+      MALLOC_ARENA_MAX: "2"
+      AWS_ACCESS_KEY_ID: ${MINIO_PIPELINE_USER:?Lancez 'python market.py env'}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PIPELINE_PASSWORD:?Lancez 'python market.py env'}
+      # Rapprochement du relevé horaire avec PostgreSQL (rôle de lecture svc_batch).
+      PG_SVC_BATCH_PASSWORD: ${PG_SVC_BATCH_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+    volumes:
+      - ./data/streaming/spark-jobs:/work:ro
+      # Définition SQL des ventes du batch : le flux se rapproche de PostgreSQL
+      # avec LA MÊME requête (chiffres du jour).
+      - ./data/batch/spark/gross_sales_postgres.sql:/sql/gross_sales_postgres.sql:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    networks: [market-net]
+
+  stream-stock:
+    <<: *stream
+    container_name: market-stream-stock
+    command: ["stock_kafka_to_raw.py", "stock_stream_current.py"]
+
+  stream-clics:
+    <<: *stream
+    container_name: market-stream-clics
+    command: ["clicks_kafka_to_raw.py", "shop_stream_usecases.py"]
+
+  # Test de charge (volet 3) : Locust joue un pic d'activité PAR LA GATEWAY,
+  # avec de vrais jetons. À la demande seulement : python market.py charge.
+  load-test:
+    image: locustio/locust:2.32.4
+    container_name: market-load-test
+    profiles: [charge]
+    working_dir: /mnt/locust
+    networks: [market-net]
+    volumes:
+      - ./ci/tests/load:/mnt/locust:ro
+    environment:
+      LOAD_TOKEN_ADMIN: ${LOAD_TOKEN_ADMIN:-}
+      LOAD_TOKEN_ANALYST: ${LOAD_TOKEN_ANALYST:-}
+    depends_on:
+      gateway:
+        condition: service_started
+
+  # Simulateur de trafic de la boutique (volet 4) : des centaines de parcours de
+  # visiteurs sur `market.shop.clicks`, pour que le panier abandonné ait de quoi
+  # se calculer. Conteneur à la demande (profil `tools`), jamais lancé par `up` :
+  # il publie, puis s'arrête. Lancé par `python market.py clics`.
+  event-producer:
+    profiles: [tools]
+    build: ./data/streaming/event-producer
+    image: market/event-producer:latest
+    container_name: market-event-producer
+    restart: "no"
+    environment:
+      KAFKA_BOOTSTRAP: "kafka:9092"
+      CLICKS_TOPIC: ${CLICKS_TOPIC:-market.shop.clicks}
+      PRODUCER_SESSIONS: ${PRODUCER_SESSIONS:-400}
+      PRODUCER_RATE: ${PRODUCER_RATE:-0}
+      # Graine fixe, comme data/generator/ : le même trafic partout, donc le
+      # même nombre d'abandons à retrouver dans le relevé.
+      PRODUCER_SEED: ${PRODUCER_SEED:-42}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [market-net]
+
+  # BFF des onglets du dashboard. Contexte de build = racine du dépôt : l'image
+  # embarque le contrat OpenAPI, qui est la source unique de ses droits.
+  dashboard-api:
+    build:
+      context: .
+      dockerfile: data/dashboard-api/Dockerfile
+    image: market/dashboard-api:latest
+    container_name: market-dashboard-api
+    restart: unless-stopped
+    environment:
+      MINIO_ENDPOINT: "minio:9000"
+      DASHBOARD_INVENTORY_BUCKET: ${DASHBOARD_INVENTORY_BUCKET:-consumption}
+      MINIO_PIPELINE_USER: ${MINIO_PIPELINE_USER:?Lancez 'python market.py env'}
+      MINIO_PIPELINE_PASSWORD: ${MINIO_PIPELINE_PASSWORD:?Lancez 'python market.py env'}
+      # Onglet Observabilité : la santé des services est une mesure de l'instant,
+      # lue dans Prometheus par le NOM DE CONTENEUR (jamais un port publié).
+      PROMETHEUS_URL: "http://prometheus:9090"
+      # Le service revérifie lui-même la signature RS256 des jetons (la gateway
+      # a déjà filtré les 401, mais ce conteneur est joignable sur market-net).
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      # Rôle PostgreSQL dédié : INSERT dans ops.app_logs et RIEN d'autre.
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_DASHBOARD_PASSWORD: ${PG_SVC_DASHBOARD_PASSWORD:?Lancez 'python market.py env'}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:8010:8010"
+    depends_on:
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # MongoDB 8 — catalogue produits (ADR-003). Authentification activée : le
+  # service applicatif se connecte avec svc_catalog (readWrite sur `catalog`),
+  # jamais avec le compte root.
+  mongodb:
+    # Version de patch épinglée : mongo:8.0 (jusqu'à 8.0.17) refuse de démarrer
+    # sur les noyaux Linux >= 6.19 (MongoDB SERVER-121912). 8.0.18 corrige.
+    image: mongo:8.0.18
+    container_name: market-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-market_admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Lancez 'python market.py env'}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-catalog}
+      # lu par data/mongodb/init/02_app_user.js
+      MONGO_SVC_CATALOG_PASSWORD: ${MONGO_SVC_CATALOG_PASSWORD:?}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongodata:/data/db
+      - ./data/seed:/seed:ro
+      - ./data/mongodb/init:/docker-entrypoint-initdb.d:ro
+      - ./data/mongodb/scripts:/work/scripts:ro
+      - ./data/mongodb/tests:/work/tests:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    networks: [market-net]
+
+  # catalog-service — API GraphQL du catalogue (Node 22 + TypeScript + Apollo,
+  # ADR-008). Contrat : contracts/graphql/catalog.graphql.
+  catalog-service:
+    build:
+      # Contexte = racine du dépôt : l'image embarque son contrat GraphQL.
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+    image: market/catalog-service:latest
+    container_name: market-catalog-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      MONGO_HOST: mongodb
+      MONGO_DB: ${MONGO_DB:-catalog}
+      MONGO_SVC_CATALOG_PASSWORD: ${MONGO_SVC_CATALOG_PASSWORD:?}
+      # PostgreSQL sert UNIQUEMENT à journaliser les refus 401/403 (ops.app_logs).
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_CATALOG_PASSWORD: ${PG_SVC_CATALOG_PASSWORD:?}
+      # Vérification des jetons : clé publique récupérée sur le JWKS d'auth-service.
+      # La clé publique locale reste montée comme repli si auth-service est arrêté.
+      JWKS_URL: ${JWKS_URL:-http://auth-service:3000/.well-known/jwks.json}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:3000}
+      STOCK_SERVICE_URL: ${STOCK_SERVICE_URL:-http://stock-service:3000}
+      SVC_CLIENT_ID: svc-catalog
+      SVC_CLIENT_SECRET: ${SVC_CATALOG_CLIENT_SECRET:?}
+      # Apollo Sandbox et introspection : local uniquement.
+      EXPOSE_DOCS: ${CATALOG_EXPOSE_DOCS:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes:
+      # Clé PUBLIQUE uniquement : la clé privée ne sort jamais d'auth-service.
+      - ./secrets/jwt/jwt-public.pem:/run/secrets/jwt-public.pem:ro
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${CATALOG_PORT:-3004}:3000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Microservices REST (Node 22 + TypeScript + Fastify, ADR-008).
+  # Chacun charge SON contrat OpenAPI au démarrage et en tire ses droits
+  # (x-required-roles). Ports publiés sur 127.0.0.1 pour le débogage et les
+  # pages Swagger : les interfaces, elles, passent UNIQUEMENT par la gateway.
+  # ---------------------------------------------------------------------------
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    image: market/auth-service:latest
+    container_name: market-auth-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_AUTH_PASSWORD: ${PG_SVC_AUTH_PASSWORD:?}
+      # Seul service à détenir la clé PRIVÉE : c'est lui qui signe les jetons.
+      JWT_PRIVATE_KEY_PATH: /app/secrets/jwt/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /app/secrets/jwt/jwt-public.pem
+      ACCESS_TOKEN_TTL_S: ${ACCESS_TOKEN_TTL_S:-900}
+      EXPOSE_DOCS: ${API_EXPOSE_DOCS:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes:
+      - ./secrets/jwt:/app/secrets/jwt:ro
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${AUTH_PORT:-3001}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  stock-service:
+    build:
+      context: .
+      dockerfile: services/stock-service/Dockerfile
+    image: market/stock-service:latest
+    container_name: market-stock-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_INVENTORY_PASSWORD: ${PG_SVC_INVENTORY_PASSWORD:?}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      EXPOSE_DOCS: ${API_EXPOSE_DOCS:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      # Relais de l'outbox vers Kafka (volet 4) : chaque mouvement de stock est
+      # écrit dans `inventory.outbox` par la transaction métier, puis publié sur
+      # market.stock.events. Même motif que orders-service (ADR-006).
+      KAFKA_ENABLED: ${KAFKA_ENABLED:-true}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_STOCK: ${KAFKA_TOPIC_STOCK:-market.stock.events}
+      OUTBOX_RELAY_INTERVAL_MS: ${OUTBOX_RELAY_INTERVAL_MS:-1000}
+      OUTBOX_RELAY_BATCH_SIZE: ${OUTBOX_RELAY_BATCH_SIZE:-100}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${STOCK_PORT:-3003}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Le service démarre quand même si Kafka tombe ensuite : les mouvements
+      # s'accumulent dans l'outbox et partent au retour du broker.
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    image: market/payment-service:latest
+    container_name: market-payment-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_PAYMENTS_PASSWORD: ${PG_SVC_PAYMENTS_PASSWORD:?}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      # Règle métier du sujet : refus au-dessus de 200 € (20 000 centimes).
+      PAYMENT_MAX_AMOUNT_CENTS: ${PAYMENT_MAX_AMOUNT_CENTS:-20000}
+      # Prestataire simulé : lenteur et taux de panne, à 0 en temps normal.
+      # `python market.py bulkhead` le ralentit le temps de la démonstration.
+      PAYMENT_LATENCY_MS: ${PAYMENT_LATENCY_MS:-0}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0}
+      EXPOSE_DOCS: ${API_EXPOSE_DOCS:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${PAYMENT_PORT:-3005}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # Orchestrateur de la saga : c'est le seul service qui appelle les autres.
+  orders-service:
+    build:
+      context: .
+      dockerfile: services/orders-service/Dockerfile
+    image: market/orders-service:latest
+    container_name: market-orders-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_SVC_ORDERS_PASSWORD: ${PG_SVC_ORDERS_PASSWORD:?}
+      JWKS_URL: http://auth-service:3000/.well-known/jwks.json
+      # Le catalogue existe : la saga interroge le vrai service GraphQL
+      # (mode `stub` = lecture du fichier de seed, seulement sans catalogue).
+      CATALOG_MODE: ${CATALOG_MODE:-graphql}
+      # Jeton technique (rôle service_account) pour appeler Stock, Paiement
+      # et Catalogue. Compte `svc-orders` du schéma auth.
+      SVC_CLIENT_ID: svc-orders
+      SVC_CLIENT_SECRET: ${SVC_ORDERS_CLIENT_SECRET:?}
+      EXPOSE_DOCS: ${API_EXPOSE_DOCS:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Traces OpenTelemetry (volet 3, ADR-007) : le service envoie ses spans au
+      # collecteur, qui les range dans Tempo. Désactivable sans rebuild.
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      # Relais de l'outbox vers Kafka (volet 4) : les événements de la saga sont
+      # écrits en base dans la transaction, puis publiés par ce service.
+      KAFKA_ENABLED: ${KAFKA_ENABLED:-true}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_ORDERS: ${KAFKA_TOPIC_ORDERS:-market.orders.events}
+      OUTBOX_RELAY_INTERVAL_MS: ${OUTBOX_RELAY_INTERVAL_MS:-1000}
+      OUTBOX_RELAY_BATCH_SIZE: ${OUTBOX_RELAY_BATCH_SIZE:-100}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${ORDERS_PORT:-3002}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      stock-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      # Le service démarre quand même si Kafka tombe ensuite : les événements
+      # s'accumulent dans l'outbox et partent au retour du broker.
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Gateway Traefik — SEULE entrée de la plateforme (volet 3).
+  # 401 ici (ForwardAuth vers auth-service), 403 dans chaque service.
+  # Configuration versionnée dans gateway/ (fichiers, pas de labels Docker).
+  # ---------------------------------------------------------------------------
+  gateway:
+    image: traefik:v3.7.19
+    container_name: market-gateway
+    restart: unless-stopped
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    volumes:
+      - ./gateway/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./gateway/dynamic:/etc/traefik/dynamic:ro
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
+      # Tableau de bord Traefik + sonde /ping : local uniquement.
+      - "${MARKET_BIND_IP:-127.0.0.1}:${GATEWAY_ADMIN_PORT:-8090}:8081"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entrypoint=admin"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      orders-service:
+        condition: service_healthy
+      stock-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Site e-commerce client (Next.js). N'appelle QUE la gateway, avec le jeton
+  # technique du compte svc-shop : aucun secret ne descend dans le navigateur.
+  # ---------------------------------------------------------------------------
+  shop:
+    build: ./ui/shop
+    image: market/shop:latest
+    container_name: market-shop
+    restart: unless-stopped
+    environment:
+      # Nom de service Docker : la boutique passe par la gateway, jamais par un
+      # microservice en direct (règle d'architecture du volet 3).
+      GATEWAY_URL: "http://gateway:80"
+      SHOP_CLIENT_ID: ${SHOP_CLIENT_ID:-svc-shop}
+      SHOP_CLIENT_SECRET: ${SVC_SHOP_CLIENT_SECRET:?}
+      GATEWAY_TIMEOUT_MS: ${GATEWAY_TIMEOUT_MS:-5000}
+      # Cookies de session et de suivi de commande : `Secure` empêcherait le
+      # navigateur de les renvoyer sur http://localhost. À passer à "true"
+      # derrière un TLS (cible Kubernetes décrite dans le dossier).
+      SHOP_COOKIE_SECURE: ${SHOP_COOKIE_SECURE:-false}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${SHOP_PORT:-3000}:3000"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # mongo-express (optionnel) : python market.py tools  ->  http://localhost:8082
+  mongo-express:
+    image: mongo-express:1.0.2
+    container_name: market-mongo-express
+    profiles: [tools]
+    environment:
+      ME_CONFIG_MONGODB_URL: "mongodb://${MONGO_ROOT_USER:-market_admin}:${MONGO_ROOT_PASSWORD:?}@mongodb:27017/?authSource=admin"
+      ME_CONFIG_BASICAUTH_ENABLED: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER:-market}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:?}
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${MONGO_EXPRESS_PORT:-8082}:8081"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks: [market-net]
+
+  # ---------------------------------------------------------------------------
+  # Observabilité (volet 3) — Prometheus collecte, Grafana affiche.
+  # Les deux sont PROVISIONNÉS par des fichiers versionnés (observability/) :
+  # aucune cible, aucune source de données, aucun tableau de bord à recréer à la
+  # main avant la soutenance. Ports sur 127.0.0.1 : ce sont des outils d'équipe,
+  # ils ne passent pas par la gateway.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: market-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 7 jours : de quoi relire une démonstration de la veille sans faire
+      # grossir le volume indéfiniment.
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  grafana:
+    image: grafana/grafana:11.6.6
+    container_name: market-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?Lancez 'python market.py env'}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Lancez 'python market.py env'}
+      # Pas de compte anonyme, pas d'inscription : Grafana montre des données
+      # d'exploitation, il se connecte comme le reste.
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_INSTALL_PLUGINS: ""
+      # Lues par le provisioning des sources de données (jamais écrites dans un
+      # fichier versionné).
+      POSTGRES_DB: ${POSTGRES_DB:-market}
+      PG_GRAFANA_READER_PASSWORD: ${PG_GRAFANA_READER_PASSWORD:?Lancez 'python market.py env'}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${MARKET_BIND_IP:-127.0.0.1}:${GRAFANA_PORT:-3010}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # --- Traces (volet 3) ------------------------------------------------------
+  # Tempo stocke les traces ; il n'est joignable QUE depuis le réseau Docker
+  # (aucun port publié) : on les regarde dans Grafana, qui sert de fenêtre.
+  tempo:
+    image: grafana/tempo:2.7.2
+    container_name: market-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    user: "0:0"
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3200/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks: [market-net]
+
+  # Point d'entrée unique des traces : les services ne connaissent que lui.
+  # Il en tire aussi des métriques (spanmetrics), collectées par Prometheus.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.127.0
+    container_name: market-otel-collector
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    healthcheck:
+      # L'image ne contient ni wget ni curl : on interroge le port des métriques
+      # du collecteur avec l'outil qu'elle a, son propre binaire étant occupé.
+      test: ["CMD", "/otelcol-contrib", "components"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      tempo:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    networks: [market-net]
+
+  # Suivi du flux Kafka (volet 4) : débit par topic, décalage des groupes de
+  # consommateurs, partitions sans chef. Lecture seule sur le broker.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    container_name: market-kafka-exporter
+    restart: unless-stopped
+    command:
+      - --kafka.server=kafka:9092
+      - --web.listen-address=:9308
+    depends_on:
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    networks: [market-net]
+
+volumes:
+  pgdata:
+  pgadmin:
+  mongodata:
+  minio-data:
+  kafka-data:
+  prometheus-data:
+  grafana-data:
+  tempo-data:
+
+networks:
+  market-net:
+    name: market-net

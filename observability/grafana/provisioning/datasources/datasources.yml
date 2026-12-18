@@ -1,0 +1,51 @@
+# Sources de données PROVISIONNÉES : rien à recréer à la main avant la démo.
+# Les mots de passe ne sont jamais écrits ici — Grafana lit les variables
+# d'environnement du conteneur, elles-mêmes venues de .env (secrets/SECRETS.md).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s
+
+  # Lecture SEULE du schéma `ops` (journal applicatif) : le rôle grafana_reader
+  # n'a aucun droit sur les données métier des services. C'est ce qui permet de
+  # montrer les refus 401/403 sans ouvrir la base à Grafana.
+  - name: PostgreSQL (ops)
+    uid: postgres-ops
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: grafana_reader
+    database: ${POSTGRES_DB}
+    secureJsonData:
+      password: ${PG_GRAFANA_READER_PASSWORD}
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+
+  # Traces OpenTelemetry (ADR-007). Tempo n'est joignable que depuis le réseau
+  # Docker : c'est Grafana qui sert de fenêtre dessus.
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    jsonData:
+      # Depuis une trace, on retombe sur les métriques du même service : c'est
+      # ce qui permet de passer de « cette requête a duré 2 s » à « le service
+      # était-il dégradé à ce moment-là ? » sans changer d'outil.
+      tracesToMetrics:
+        datasourceUid: prometheus
+        tags:
+          - key: service.name
+            value: service
+      serviceMap:
+        datasourceUid: prometheus
+      nodeGraph:
+        enabled: true

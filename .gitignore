@@ -1,0 +1,85 @@
+# Secrets
+/secrets/*
+!/secrets/SECRETS.example.md
+
+.env
+.env.*
+!.env.example
+*.env.properties
+
+# Clés et certificats
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.pfx
+
+# Sauvegardes et données générées
+/backups/*
+!/backups/.gitkeep
+
+# Contenu de data/seed uniquement : data/ contient du code versionné
+/data/seed/*
+!/data/seed/.gitkeep
+
+*.dump
+*.sql.gz
+*.tar.gz
+
+# Spark / Delta (vivent dans MinIO et les volumes Docker)
+checkpoints/
+_checkpoints/
+spark-warehouse/
+derby.log
+metastore_db/
+*.delta/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Java
+target/
+build/
+.gradle/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+.mvn/wrapper/maven-wrapper.jar
+
+# Node
+node_modules/
+dist/
+.next/
+.cache/
+*.tsbuildinfo
+
+# Éditeurs et systèmes
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+*.log
+!docs/evidence/*.txt
+tmp/
+.tmp/
+
+# Journaux bruts de la répétition automatique (le rapport, lui, est versionné)
+docs/evidence/repetition/

@@ -1,0 +1,16 @@
+# Versions épinglées : une démo doit donner le même résultat demain qu'aujourd'hui.
+fastapi==0.165.2
+uvicorn==0.56.0
+minio==7.2.20
+pyarrow==26.0.1
+PyYAML==6.0.4            # lecture du contrat OpenAPI (droits par opération)
+PyJWT[crypto]==2.15.1    # vérification RS256 du JWT via la JWKS d'auth-service
+psycopg[binary]==3.3.10  # journal des refus 401/403 dans ops.app_logs
+prometheus-client==0.23.1  # /metrics, mêmes noms de métriques que les services Node
+# Traces OpenTelemetry vers le collecteur (ADR-007). Les paquets
+# `opentelemetry-instrumentation-*` sont publiés en pré-version : la version est
+# donc épinglée au caractère près, comme le reste.
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-instrumentation-urllib3==0.67b1

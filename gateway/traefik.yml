@@ -1,0 +1,76 @@
+# =============================================================================
+# Traefik — configuration STATIQUE (lue au démarrage uniquement).
+# Le routage, lui, est dans dynamic/ (rechargé à chaud, sans redémarrage).
+# Volet 3 : la gateway est la SEULE entrée de la plateforme.
+# =============================================================================
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+log:
+  level: INFO
+  format: json
+
+# Journal des accès : utile au jury (qui a appelé quoi, quel code).
+# L'en-tête Authorization est explicitement SUPPRIMÉ : aucun jeton dans les logs.
+accessLog:
+  format: json
+  fields:
+    headers:
+      defaultMode: drop
+      names:
+        Authorization: drop
+        Content-Type: keep
+        Idempotency-Key: keep
+        X-Auth-Sub: keep
+        X-Auth-Roles: keep
+
+entryPoints:
+  # Entrée publique : tout le trafic des interfaces (site e-commerce, dashboard).
+  web:
+    address: ":80"
+    transport:
+      respondingTimeouts:
+        readTimeout: 30s
+        writeTimeout: 30s
+        idleTimeout: 60s
+  # Tableau de bord Traefik + sonde : publié uniquement sur 127.0.0.1.
+  admin:
+    address: ":8081"
+  # Métriques pour Prometheus : jamais exposées hors du réseau Docker.
+  metrics:
+    address: ":9100"
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+api:
+  dashboard: true
+  # Pas de mode `insecure` : le tableau de bord est exposé par un routeur
+  # explicite (dynamic/market.yml), sur la seule entrée `admin`, elle-même
+  # publiée uniquement sur 127.0.0.1 (voir docker-compose.yml).
+
+ping:
+  entryPoint: admin
+
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addEntryPointsLabels: true
+    addRoutersLabels: true
+    addServicesLabels: true
+
+# Traces OpenTelemetry (volet 3, ADR-007). La gateway est l'entrée unique :
+# c'est ici que la trace d'une requête COMMENCE. Traefik pose l'en-tête
+# `traceparent`, que les services propagent ensuite — on obtient donc une
+# trace complète « navigateur → gateway → service → base », et non cinq
+# fragments sans lien entre eux.
+tracing:
+  # Échantillonnage total : plateforme de démonstration, on veut retrouver
+  # la requête exacte montrée au jury, pas une sur cent.
+  sampleRate: 1.0
+  otlp:
+    http:
+      endpoint: http://otel-collector:4318/v1/traces

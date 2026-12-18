@@ -1,0 +1,24 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Market (admin)",
+      "Group": "Market",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "market",
+      "Username": "market_admin",
+      "SSLMode": "prefer",
+      "Comment": "Mot de passe : POSTGRES_PASSWORD dans secrets/SECRETS.md"
+    },
+    "2": {
+      "Name": "Market (svc_orders — vue du service Commandes)",
+      "Group": "Market",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "market",
+      "Username": "svc_orders",
+      "SSLMode": "prefer",
+      "Comment": "Mot de passe : PG_SVC_ORDERS_PASSWORD. Ne voit que le schéma orders."
+    }
+  }
+}

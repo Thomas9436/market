@@ -1,0 +1,146 @@
+# =============================================================================
+# Règles d'alerte — ce qui doit réveiller quelqu'un (volet 3).
+#
+# Chaque règle dit en `summary` ce qui se passe et en `description` ce qu'on
+# regarde ensuite : une alerte sans conduite à tenir ne sert à rien.
+# Les seuils sont volontairement bas : c'est une plateforme de démonstration,
+# on veut pouvoir déclencher une alerte devant le jury en quelques secondes.
+# =============================================================================
+groups:
+  - name: disponibilite
+    rules:
+      - alert: ServiceInjoignable
+        expr: up{job=~"services|dashboard-api|gateway"} == 0
+        for: 1m
+        labels: { severity: critique }
+        annotations:
+          summary: "{{ $labels.service }} ne répond plus à Prometheus"
+          description: >-
+            Aucune collecte depuis 1 minute. Vérifier `docker compose ps` puis
+            `docker compose logs {{ $labels.service }}`.
+
+  - name: qualite_de_service
+    rules:
+      - alert: TauxErreurEleve
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+          /
+          sum by (service) (rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 2m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.service }} renvoie plus de 5 % d'erreurs serveur"
+          description: >-
+            Erreurs 5xx sur 5 minutes. Les 401/403 ne comptent pas : ce sont des
+            refus normaux, suivis par `auth_denied_total`.
+
+      - alert: LatenceDegradee
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (service, le) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.service }} : p95 au-dessus d'une seconde"
+          description: Regarder d'abord les dépendances (`dependency_calls_total`) et PostgreSQL.
+
+      - alert: CircuitOuvert
+        expr: circuit_breaker_state == 1
+        for: 30s
+        labels: { severity: alerte }
+        annotations:
+          summary: "Circuit ouvert vers {{ $labels.dependency }}"
+          description: >-
+            Le service coupe les appels vers cette dépendance pour ne pas
+            s'effondrer avec elle (volet 3). Attendu pendant la démonstration de
+            résilience ; anormal le reste du temps.
+
+  - name: temps_reel
+    rules:
+      # L'alerte la plus importante du volet 4 : si l'outbox grossit sans
+      # redescendre, les événements ne partent plus et le dashboard fige.
+      - alert: OutboxEnRetard
+        expr: outbox_pending_events > 50
+        for: 2m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.service }} : {{ $value }} événements non publiés"
+          description: >-
+            Broker injoignable ou relais arrêté. Rien n'est perdu (les
+            événements attendent en base), mais le dashboard prend du retard.
+
+      - alert: PublicationKafkaEnEchec
+        expr: increase(outbox_publish_errors_total[5m]) > 3
+        for: 1m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.service }} : échecs de publication sur Kafka"
+          description: Vérifier `docker compose logs kafka` et le relais du service.
+
+      # Suivi du flux demandé par le volet 4 : le décalage d'un groupe de
+      # consommateurs, c'est le nombre de messages produits qu'il n'a pas encore
+      # lus. Il monte quand un consommateur est arrêté ou trop lent.
+      #
+      # À connaître pour la soutenance : les jobs Spark Structured Streaming
+      # n'apparaissent PAS ici. Ils gèrent leurs offsets dans leur checkpoint et
+      # ne les publient pas à Kafka — c'est le job lui-même qui imprime son
+      # retard d'ingestion (`python market.py stream-stock`). Cette règle couvre
+      # les consommateurs classiques, et le débit des topics reste mesuré par
+      # `kafka_topic_partition_current_offset`.
+      - alert: ConsommateurKafkaEnRetard
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 500
+        for: 3m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.consumergroup }} a {{ $value }} messages de retard sur {{ $labels.topic }}"
+          description: >-
+            Le consommateur ne suit plus le rythme de production. Vérifier qu'il
+            tourne, puis sa durée de traitement par message.
+
+      - alert: PartitionKafkaSansChef
+        expr: sum(kafka_topic_partition_leader_is_preferred == 0) > 0
+        for: 5m
+        labels: { severity: critique }
+        annotations:
+          summary: "Une partition Kafka n'a pas son chef préféré"
+          description: >-
+            En mono-broker cela signale un broker qui vient de redémarrer. La
+            production continue, mais l'ordre par clé n'est plus garanti tant
+            que ce n'est pas rétabli.
+
+      # Un job de flux arrêté ne provoque AUCUNE erreur HTTP : l'API du
+      # dashboard continue de servir le dernier relevé publié, indéfiniment. Les
+      # écrans affichent donc des chiffres plausibles et faux. Cette règle est
+      # la seule qui attrape ce cas.
+      #
+      # Deux seuils, parce que les deux origines n'ont pas le même rythme :
+      # les relevés de flux (`overview/stock-alerts.json`,
+      # `overview/shop-activity.json`, `overview/stream-health/*.json`) se
+      # republient à chaque passage d'un job de streaming, alors que
+      # `overview/summary.json` et `overview/sales-history.json` viennent du
+      # batch, une fois par jour.
+      - alert: ReleveDeFluxPerime
+        expr: market_releve_age_seconds{releve!~"overview/(summary|sales-history)\\.json"} > 3600
+        for: 10m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.releve }} n'a pas été republié depuis {{ $value | humanizeDuration }}"
+          description: >-
+            Le job de streaming qui publie ce relevé ne tourne plus : l'écran
+            montre un souvenir, pas une mesure. Relancer
+            `python market.py stream-stock`, `stream-orders` ou `stream-clics`
+            selon le relevé en cause.
+
+      - alert: ReleveBatchPerime
+        expr: market_releve_age_seconds{releve=~"overview/(summary|sales-history)\\.json"} > 86400
+        for: 15m
+        labels: { severity: alerte }
+        annotations:
+          summary: "{{ $labels.releve }} (batch) date de {{ $value | humanizeDuration }}"
+          description: >-
+            Le batch Lakehouse n'a pas publié de relevé depuis plus d'un jour.
+            L'onglet « Vue d'ensemble » affiche la journée précédente (ou un
+            historique des ventes qui s'arrête trop tôt) : relancer
+            `python market.py lake-run`.

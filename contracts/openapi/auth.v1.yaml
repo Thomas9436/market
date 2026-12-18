@@ -1,0 +1,854 @@
+# Contrat de l'API Auth (service auth-service, schéma PostgreSQL `auth`).
+#
+# Ce service émet les JWT (RS256, 15 min) et publie sa clé publique via JWKS ;
+# les autres services valident avec cette JWKS et ne partagent aucun secret.
+# Traefik appelle GET /v1/auth/verify en ForwardAuth pour rejeter les requêtes
+# sans jeton valide avant qu'elles n'atteignent un service métier.
+#
+# Les routes de connexion sont publiques (`security: []`) : on ne peut pas exiger
+# un jeton pour en obtenir un. Elles sont protégées par bcrypt, le rate limit de
+# la gateway et le verrouillage après 5 échecs.
+openapi: 3.1.0
+
+info:
+  title: Market — API Auth
+  version: 1.0.0
+  description: |
+    Connexion des utilisateurs internes, jetons techniques des services,
+    et administration des comptes.
+
+    **Ce que contient le JWT** : `sub`, `roles`, `exp`, `iss`, `aud`, `jti` —
+    et **rien de sensible** (pas d'email, pas de nom, pas de mot de passe).
+
+    **Durées** : jeton d'accès 15 min ; refresh token 8 h, **haché en base**
+    (SHA-256) et révocable ; jeton technique 5 min par défaut
+    (`auth.service_accounts.token_ttl_s`).
+
+    **Anti-force brute** : 5 échecs consécutifs verrouillent le compte 15 minutes
+    (`auth.users.failed_logins` / `locked_until`) et la connexion répond alors **429**
+    avec `Retry-After`. Les réponses d'échec sont **identiques** que l'email existe ou
+    non (pas d'énumération de comptes) ; le verrouillage réel est tracé dans
+    `ops.app_logs`, pas renvoyé au client. Chaque échec et chaque refus 401/403 est
+    journalisé.
+
+    **Mots de passe** : bcrypt coût 12. Une contrainte `CHECK` en base refuse
+    physiquement tout mot de passe qui ne serait pas un hash bcrypt.
+
+    > C'est **le** fournisseur d'identité du projet : il n'y a pas de Keycloak
+    > (ADR-005). Les services valident ses JWT RS256 par la JWKS (`JWKS_URL`).
+  contact:
+    name: Équipe Market
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: http://localhost:8080
+    description: Via la gateway Traefik
+  - url: http://auth-service:3000
+    description: Appel direct entre conteneurs (ForwardAuth, validation JWKS)
+
+tags:
+  - name: Connexion
+    description: Routes publiques — obtenir, renouveler et révoquer un jeton
+  - name: Jetons techniques
+    description: Comptes de service (`client_credentials`) utilisés par la saga
+  - name: Clés et vérification
+    description: JWKS publique et point d'entrée du ForwardAuth de la gateway
+  - name: Mon compte
+    description: Ce que l'utilisateur connecté a le droit de voir
+  - name: Administration
+    description: Gestion des utilisateurs et des rôles (admin uniquement, tracée)
+  - name: Exploitation
+    description: Sondes de santé (publiques)
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ---------------------------------------------------------------- Connexion
+  /v1/auth/login:
+    post:
+      operationId: login
+      summary: Connexion par email et mot de passe
+      description: |
+        Vérifie le mot de passe avec **bcrypt** et renvoie un jeton d'accès + un
+        refresh token.
+
+        Protections :
+        - mauvais mot de passe → **401** et `failed_logins + 1` ; au 5ᵉ échec consécutif
+          le compte est verrouillé **15 minutes** (`locked_until`) ;
+        - trop de tentatives → **429** + `Retry-After`, sans vérifier le mot de passe ;
+        - compte désactivé (`is_active = false`) → **401** (même réponse qu'un mauvais
+          mot de passe : l'état du compte ne doit pas fuiter) ;
+        - succès → `failed_logins` remis à 0, `last_login_at` mis à jour.
+
+        **Aucune énumération de comptes possible.** Les réponses d'échec sont
+        **identiques** que l'email existe ou non :
+        - même code, même `type`, même `title`, même `detail`, même temps de réponse
+          (un hash bcrypt factice est calculé pour un email inconnu, afin de ne pas
+          répondre plus vite) ;
+        - le compteur de tentatives est tenu **par email, qu'il existe ou non**, donc un
+          attaquant reçoit `429` dans les deux cas et ne peut pas en déduire qu'un
+          compte existe ;
+        - aucune date de déverrouillage dans le corps : seul l'en-tête `Retry-After`
+          est renvoyé, avec la même valeur dans les deux cas.
+
+        Le verrouillage réel, lui, **est tracé** dans `ops.app_logs`
+        (`event = auth.account_locked`, utilisateur, date) : l'information reste côté
+        exploitation, pas côté client.
+      tags: [Connexion]
+      x-required-roles: []
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              compteDeDemo:
+                summary: Compte de démonstration (mot de passe dans secrets/SECRETS.md)
+                value:
+                  email: admin@market.test
+                  password: "<DEMO_ADMIN_PASSWORD>"
+      responses:
+        "200":
+          description: Connexion réussie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+              examples:
+                admin:
+                  value:
+                    tokenType: Bearer
+                    accessToken: eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hcmtldC0yMDI2LTExIn0.eyJzdWIiOiJ1LWFkbWluIn0.SIGNATURE
+                    expiresIn: 900
+                    refreshToken: 9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0
+                    refreshExpiresIn: 28800
+                    user:
+                      sub: 3f2504e0-4f89-41d3-9a0c-0305e82c3301
+                      email: admin@market.test
+                      fullName: Alex Durand
+                      roles: [admin]
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: |
+            Échec d'authentification. **Réponse identique** pour un email inconnu, un
+            mauvais mot de passe ou un compte désactivé : rien ne permet de savoir si le
+            compte existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                identifiantsInvalides:
+                  value:
+                    type: https://market.local/problems/invalid-credentials
+                    title: Identifiants invalides
+                    status: 401
+                    detail: Email ou mot de passe incorrect.
+                    instance: /v1/auth/login
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "429":
+          description: |
+            Trop de tentatives pour cet email (5 échecs consécutifs → 15 minutes).
+            Le mot de passe n'est même pas vérifié. **Réponse identique que le compte
+            existe ou non** : le compteur est tenu par email dans les deux cas, et le
+            corps ne contient aucune date de déverrouillage. Seul `Retry-After` indique
+            le délai.
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant une nouvelle tentative
+              required: true
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                tropDeTentatives:
+                  value:
+                    type: https://market.local/problems/too-many-attempts
+                    title: Trop de tentatives
+                    status: 429
+                    detail: Trop de tentatives de connexion. Réessayez plus tard.
+                    instance: /v1/auth/login
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/auth/refresh:
+    post:
+      operationId: refreshToken
+      summary: Renouvelle le jeton d'accès
+      description: |
+        Échange un refresh token contre un nouveau jeton d'accès.
+        Le jeton reçu est haché (SHA-256) puis comparé à `auth.refresh_tokens` :
+        la base ne contient **jamais** le jeton en clair.
+
+        **Rotation** : l'ancien refresh token est révoqué et un nouveau est émis.
+        Réutiliser un refresh token déjà consommé renvoie **401** (signe de vol
+        possible : l'événement est journalisé).
+      tags: [Connexion]
+      x-required-roles: []
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Nouveau couple de jetons
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Refresh token inconnu, expiré ou déjà révoqué
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Déconnexion (révoque le refresh token)
+      description: |
+        Marque le refresh token comme révoqué (`revoked_at`). Le jeton d'accès déjà
+        émis reste valide jusqu'à son expiration (15 min au maximum) : c'est le
+        compromis assumé des JWT sans liste de révocation centralisée.
+
+        **Idempotent** : un jeton déjà révoqué ou inconnu renvoie aussi `204`
+        (on ne révèle pas si le jeton existait).
+      tags: [Connexion]
+      x-required-roles: []
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Déconnecté
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # -------------------------------------------------------- Jetons techniques
+  /v1/auth/token:
+    post:
+      operationId: issueServiceToken
+      summary: Jeton technique d'un service (client_credentials)
+      description: |
+        Utilisé par les services entre eux : `orders-service` obtient ici le jeton
+        avec lequel il appellera le Stock et le Paiement. Le secret est vérifié avec
+        bcrypt contre `auth.service_accounts.secret_hash`.
+
+        Le jeton porte le rôle `service_account`, les `scopes` du compte
+        (ex. `inventory:reserve`, `payments:charge`) et une durée **courte**
+        (`token_ttl_s`, 5 min par défaut). Pas de refresh token : on redemande.
+      tags: [Jetons techniques]
+      x-required-roles: []
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceTokenRequest"
+            examples:
+              serviceCommandes:
+                value:
+                  grantType: client_credentials
+                  clientId: svc-orders
+                  clientSecret: "<SVC_ORDERS_SECRET>"
+      responses:
+        "200":
+          description: Jeton technique émis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceTokenResponse"
+              examples:
+                jeton:
+                  value:
+                    tokenType: Bearer
+                    accessToken: eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzdmMtb3JkZXJzIn0.SIGNATURE
+                    expiresIn: 300
+                    scopes: [inventory:reserve, inventory:release, payments:charge, catalog:read]
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: "`clientId` inconnu, secret invalide ou compte désactivé"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # ------------------------------------------------- Clés et vérification JWT
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      summary: Clés publiques de signature (JWKS)
+      description: |
+        Clé **publique** RSA au format JWK, utilisée par tous les autres services
+        (et par la gateway) pour vérifier la signature des jetons. Aucune donnée
+        secrète : la clé privée reste dans `secrets/jwt/` (ignoré par Git) et n'est
+        lue que par ce service.
+
+        Deux clés peuvent être publiées simultanément le temps d'une rotation
+        (`kid` différent) : les jetons signés par l'ancienne clé restent valides
+        jusqu'à expiration.
+
+        Route publique **et cacheable** (`Cache-Control`) : les autres services la
+        lisent au démarrage puis périodiquement.
+      tags: [Clés et vérification]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Jeu de clés publiques
+          headers:
+            Cache-Control:
+              description: Durée de mise en cache conseillée
+              required: false
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Jwks"
+              examples:
+                uneCle:
+                  value:
+                    keys:
+                      - kty: RSA
+                        use: sig
+                        alg: RS256
+                        kid: market-2026-11
+                        n: 0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4...
+                        e: AQAB
+
+  /v1/auth/verify:
+    get:
+      operationId: verifyToken
+      summary: Vérifie un jeton (ForwardAuth de la gateway)
+      description: |
+        Appelée par **Traefik** avant de router la requête. Le jeton est lu dans
+        l'en-tête `Authorization` transmis par la gateway :
+        - valide → **200** et les en-têtes `X-Auth-Sub` / `X-Auth-Roles` que Traefik
+          recopie vers le service de destination (qui, lui, décidera du 403) ;
+        - absent, mal formé, signature invalide ou expiré → **401**, la requête
+          n'atteint jamais le service métier.
+
+        Ne consulte pas la base : vérification cryptographique seule, donc très
+        rapide (elle est sur le chemin de **chaque** requête).
+      tags: [Clés et vérification]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Jeton valide
+          headers:
+            X-Auth-Sub:
+              description: Identifiant de l'appelant (claim `sub`)
+              required: true
+              schema: { type: string }
+            X-Auth-Roles:
+              description: Rôles séparés par des virgules (claim `roles`)
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sub, roles, exp]
+                properties:
+                  sub: { type: string }
+                  roles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RoleName"
+                  exp: { type: integer, description: Expiration (epoch, secondes) }
+        "401":
+          description: Jeton absent, invalide ou expiré
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  # ------------------------------------------------------------- Mon compte
+  /v1/me:
+    get:
+      operationId: getMe
+      summary: Profil et droits de l'utilisateur connecté
+      description: |
+        Utilisée par le dashboard **au chargement** pour n'afficher que les onglets
+        autorisés. Les droits restent revérifiés côté serveur à chaque appel :
+        cette réponse ne sert qu'à l'affichage, elle **ne fait pas autorité**.
+
+        Ouvert à tous les rôles connectés, y compris `service_account` (qui obtient
+        une liste d'onglets vide : pas d'accès écran).
+      tags: [Mon compte]
+      x-required-roles: [admin, catalog_manager, analyst, logistics, service_account]
+      responses:
+        "200":
+          description: Profil courant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+              examples:
+                logistique:
+                  value:
+                    sub: 5b1e8a90-2c44-4f1b-8d77-9a0b1c2d3e4f
+                    email: logistics@market.test
+                    fullName: Karim Haddad
+                    roles: [logistics]
+                    allowedTabs: [overview, orders, catalog, logistics]
+                    tokenExpiresAt: "2026-11-13T09:27:04+01:00"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # ---------------------------------------------------------- Administration
+  /v1/admin/users:
+    post:
+      operationId: createUser
+      summary: Crée un utilisateur interne
+      description: |
+        **Réservé au rôle `admin`** et **tracé** dans `ops.app_logs`
+        (qui a créé qui, quand, avec quels rôles).
+
+        Le mot de passe est haché en bcrypt (coût 12) avant écriture ; il n'est
+        jamais journalisé ni renvoyé. Les rôles doivent exister dans `auth.roles`.
+      tags: [Administration]
+      x-required-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            examples:
+              nouvelAnalyste:
+                value:
+                  email: nouvel.analyste@market.test
+                  fullName: Sarah Nguyen
+                  password: "<mot de passe fort, 12 caractères minimum>"
+                  roles: [analyst]
+      responses:
+        "201":
+          description: Utilisateur créé
+          headers:
+            Location:
+              description: URL de la ressource créée
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: Un utilisateur existe déjà avec cet email
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/roles:
+    post:
+      operationId: grantRoles
+      summary: Attribue ou retire des rôles à un utilisateur
+      description: |
+        **Réservé au rôle `admin`** et **tracé** dans `ops.app_logs`.
+        `mode: replace` remplace l'ensemble des rôles, `add` ajoute, `remove` retire.
+        Un utilisateur doit toujours garder au moins un rôle.
+      tags: [Administration]
+      x-required-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantRolesRequest"
+            examples:
+              ajoutLogistique:
+                value:
+                  userId: 5b1e8a90-2c44-4f1b-8d77-9a0b1c2d3e4f
+                  mode: add
+                  roles: [logistics]
+      responses:
+        "200":
+          description: Rôles mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Utilisateur ou rôle inconnu
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: L'opération laisserait l'utilisateur sans aucun rôle
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # ------------------------------------------------------------- Exploitation
+  /health:
+    get:
+      operationId: getHealth
+      summary: Le service est-il vivant ?
+      description: |
+        Ne touche ni la base ni les clés. Utilisé par le `HEALTHCHECK` du conteneur
+        et par `depends_on: condition: service_healthy` dans docker-compose.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Service vivant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      operationId: getReady
+      summary: Le service peut-il servir du trafic ?
+      description: Vérifie PostgreSQL **et** la présence des clés RSA de signature.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Prêt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Base injoignable ou clé de signature absente
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT **RS256** émis par ce service. Claims : `sub`, `roles`, `exp`, `iss`,
+        `aud`, `jti`. Aucune donnée sensible dans le jeton.
+
+  schemas:
+    RoleName:
+      type: string
+      enum: [admin, catalog_manager, analyst, logistics, service_account]
+      description: Rôles applicatifs de `auth.roles` (≠ rôles PostgreSQL `svc_*`)
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+          writeOnly: true
+          description: Jamais journalisé, jamais renvoyé, jamais stocké en clair
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 32
+          maxLength: 128
+          writeOnly: true
+
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required: [tokenType, accessToken, expiresIn, refreshToken, refreshExpiresIn, user]
+      properties:
+        tokenType: { type: string, enum: [Bearer] }
+        accessToken:
+          type: string
+          description: JWT RS256, valable `expiresIn` secondes
+        expiresIn:
+          type: integer
+          description: Durée de vie du jeton d'accès, en secondes (900 = 15 min)
+          examples: [900]
+        refreshToken:
+          type: string
+          description: À conserver côté client ; seul son hash est stocké en base
+        refreshExpiresIn:
+          type: integer
+          examples: [28800]
+        user:
+          $ref: "#/components/schemas/UserPublic"
+
+    ServiceTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [grantType, clientId, clientSecret]
+      properties:
+        grantType: { type: string, enum: [client_credentials] }
+        clientId:
+          type: string
+          pattern: "^svc-[a-z-]+$"
+          examples: [svc-orders]
+        clientSecret:
+          type: string
+          minLength: 16
+          maxLength: 128
+          writeOnly: true
+
+    ServiceTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [tokenType, accessToken, expiresIn, scopes]
+      properties:
+        tokenType: { type: string, enum: [Bearer] }
+        accessToken: { type: string }
+        expiresIn:
+          type: integer
+          description: Durée courte, issue de `auth.service_accounts.token_ttl_s`
+          examples: [300]
+        scopes:
+          type: array
+          items: { type: string }
+          examples: [[inventory:reserve, payments:charge]]
+
+    Jwks:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: true
+            required: [kty, kid, alg, n, e]
+            properties:
+              kty: { type: string, enum: [RSA] }
+              use: { type: string, enum: [sig] }
+              alg: { type: string, enum: [RS256] }
+              kid:
+                type: string
+                description: Identifiant de la clé (permet la rotation sans coupure)
+              n: { type: string, description: Module RSA (base64url) }
+              e: { type: string, description: Exposant public (base64url) }
+
+    UserPublic:
+      type: object
+      additionalProperties: false
+      required: [sub, email, fullName, roles]
+      properties:
+        sub:
+          type: string
+          format: uuid
+          description: "`auth.users.user_id` — c'est ce qui est mis dans le claim `sub`"
+        email: { type: string, format: email }
+        fullName: { type: string, maxLength: 100 }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleName" }
+
+    Me:
+      type: object
+      additionalProperties: false
+      required: [sub, roles, allowedTabs]
+      properties:
+        sub: { type: string }
+        email: { type: [string, "null"], format: email }
+        fullName: { type: [string, "null"] }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleName" }
+        allowedTabs:
+          type: array
+          description: |
+            Onglets que le dashboard doit afficher pour ces rôles. Calculé par le
+            serveur à partir de la matrice RBAC — l'interface ne décide rien.
+          items:
+            type: string
+            enum: [overview, orders, catalog, logistics, observability]
+        tokenExpiresAt:
+          type: string
+          format: date-time
+          description: Expiration du jeton courant (le dashboard peut rafraîchir avant)
+
+    User:
+      type: object
+      additionalProperties: false
+      required: [userId, email, fullName, roles, isActive, createdAt]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleName" }
+        isActive: { type: boolean }
+        lastLoginAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt: { type: string, format: date-time }
+
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, fullName, password, roles]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        fullName: { type: string, minLength: 2, maxLength: 100 }
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          format: password
+          writeOnly: true
+          description: Haché en bcrypt (coût 12) avant écriture
+        roles:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RoleName" }
+
+    GrantRolesRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, roles]
+      properties:
+        userId: { type: string, format: uuid }
+        mode:
+          type: string
+          enum: [add, remove, replace]
+          default: add
+        roles:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RoleName" }
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string, examples: [auth-service] }
+        version: { type: string, examples: ["1.0.0"] }
+        uptimeS: { type: integer, minimum: 0 }
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready] }
+        checks:
+          type: object
+          additionalProperties: false
+          required: [postgres, signingKey]
+          properties:
+            postgres:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [up] }
+                latencyMs: { type: integer, minimum: 0 }
+                poolIdle: { type: integer, minimum: 0 }
+            signingKey:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [loaded] }
+                kid: { type: string }
+
+    Problem:
+      type: object
+      description: Erreur au format **RFC 9457** (`application/problem+json`).
+      additionalProperties: true
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+  responses:
+    BadRequest:
+      description: Requête invalide (validation du contrat)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré (journalisé dans `ops.app_logs`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: |
+        Rôle insuffisant au regard de `x-required-roles` (journalisé).
+        Exemple : un `analyst` qui appelle `POST /v1/admin/users`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: Base injoignable, clé de signature absente, ou arrêt en cours
+      headers:
+        Retry-After:
+          description: Secondes à attendre avant un nouvel essai
+          required: false
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

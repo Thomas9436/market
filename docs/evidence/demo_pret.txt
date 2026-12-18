@@ -1,0 +1,25 @@
+Vérification avant démo — 2026-12-15 17:42
+
+OK  Conteneurs                         17/17 en bonne santé
+OK  Flux temps réel (Spark)            3/3 en marche
+OK  Connexion des 4 rôles              4/4 jetons obtenus par la gateway
+OK  Chiffres du jour                   source stream, publiés il y a 1 min, journée 2026-12-15
+OK  Rapprochement avec PostgreSQL      8 jour(s) vérifié(s), aujourd'hui 647 = 647 en base
+OK  Commandes par heure                publié il y a 0 min (limite 5 min)
+OK  Alertes de stock                   publié il y a 1 min (limite 5 min)
+OK  Paniers abandonnés et fraude       publié il y a 0 min (limite 30 min)
+OK  Historique 30 jours (batch)        publié il y a 47 min (limite 1440 min)
+OK  Retard des flux Kafka              au plus 0 message(s) en attente par flux (tolérance 100 : un micro-lot)
+OK  Outbox publiées dans Kafka         0 événement(s) en attente
+OK  Cibles Prometheus                  11/11 collectées
+OK  Alertes Prometheus                 aucune en cours
+OK  Boutique                           HTTP 200
+OK  Grafana                            HTTP 200
+
+À ouvrir, dans cet ordre (docs/soutenance/demo-10min.md) :
+  1. Boutique, déconnectée     http://localhost:3000
+  2. Boutique, fenêtre privée  http://localhost:3000/dashboard (admin)
+  3. Terminal T1 : python market.py trafic --rythme 1   (à lancer à 3:15)
+  4. Terminal T3 : live --coupure (à 5:00), suivi dans une 3e fenêtre, onglet Commandes
+  5. Terminal T2 : circuit, puis la sortie de time-travel (lancé avant)
+  Secours : Grafana http://localhost:3010, preuves dans docs/evidence/

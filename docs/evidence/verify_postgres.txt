@@ -1,0 +1,35 @@
+ #  |  catégorie  | résultat |                                 test                                  |                                           détail                                            
+----+-------------+----------+-----------------------------------------------------------------------+---------------------------------------------------------------------------------------------
+  1 | volumes     | PASS     | des données sont chargées dans chaque schéma                          | commandes=120000 lignes=180934 clients=20000 stock=1423 paiements=119998 users=7 logs=15894
+  2 | commandes   | PASS     | total commande = somme des lignes                                     | 0 écart(s)
+  3 | commandes   | PASS     | chaque commande a au moins une ligne                                  | 0 commande(s) vide(s)
+  4 | commandes   | PASS     | les partitions DEFAULT sont vides (partitions à jour)                 | 0 ligne(s) en DEFAULT
+  5 | commandes   | PASS     | historique de statut cohérent avec le statut courant                  | 0 écart(s)
+  6 | saga        | PASS     | paiement refusé  <=>  montant > 200 €                                 | 0 paiement(s) incohérent(s)
+  7 | saga        | PASS     | commande PAYMENT_FAILED/CANCELLED => stock rendu (RELEASED)           | 0 réservation(s) non rendue(s)
+  8 | saga        | PASS     | stock.reserved = somme des réservations RESERVED                      | 0 ligne(s) de stock fausse(s)
+  9 | saga        | PASS     | stock physique = somme des mouvements                                 | 0 écart(s)
+ 10 | saga        | PASS     | toute ligne commandée référence un stock (produit, entrepôt) existant | 0 lien(s) logique(s) cassé(s)
+ 11 | contraintes | PASS     | survente impossible (reserved > quantity)                             | refusé par CHECK
+ 12 | contraintes | PASS     | transition DELIVERED -> PENDING interdite                             | refusée par trigger
+ 13 | contraintes | PASS     | mot de passe en clair refusé                                          | seul le format bcrypt est accepté
+ 14 | contraintes | PASS     | quantité 0 refusée                                                    | refusée par CHECK
+ 15 | isolation   | PASS     | svc_payments ne lit pas orders.orders                                 | permission denied
+ 16 | isolation   | PASS     | svc_orders ne lit pas payments.payments                               | permission denied
+ 17 | isolation   | PASS     | svc_orders ne lit pas inventory.stock                                 | permission denied
+ 18 | isolation   | PASS     | svc_inventory ne lit pas orders.customers                             | permission denied
+ 19 | isolation   | PASS     | svc_batch ne lit pas auth.users                                       | permission denied
+ 20 | isolation   | PASS     | svc_dashboard ne lit pas orders.orders                                | permission denied
+ 21 | isolation   | PASS     | grafana_reader ne lit pas orders.customers                            | permission denied
+ 22 | isolation   | PASS     | chaque service lit son propre schéma                                  | 4/4
+ 23 | partitions  | PASS     | une requête "aujourd'hui" ne lit qu'1 partition (pruning)             | 1 partition(s) lue(s) sur 18
+ 24 | sécurité    | PASS     | tous les mots de passe sont hachés bcrypt                             | 7 utilisateur(s)
+ 25 | sécurité    | PASS     | les refus 401/403 sont tracés                                         | 1816 refus dans ops.app_logs
+ 26 | sécurité    | PASS     | aucun rôle de service n'est superuser ni propriétaire d'objets        | 0 anomalie(s)
+ 27 | temps réel  | PASS     | outbox relayable : colonne seq + index partiel sur les non publiés    | en attente=0 publiés=0
+ 28 | temps réel  | PASS     | outbox stock relayable : seq + index partiel + entrepôt en clé        | en attente=0 publiés=0
+
+         bilan         
+-----------------------
+ 28 / 28 tests réussis
+

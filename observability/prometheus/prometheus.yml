@@ -1,0 +1,77 @@
+# =============================================================================
+# Prometheus — ce que la plateforme mesure (volet 3).
+#
+# Tout est déclaré ici, en fichier versionné : aucune cible n'est ajoutée à la
+# main. Les cibles sont des noms de services Docker, jamais des ports publiés
+# sur la machine — Prometheus scrute depuis l'intérieur du réseau `market-net`.
+#
+# Les `/metrics` des services ne sont PAS routés par la gateway (voir
+# gateway/README.md) : ils ne sont joignables que sur ce réseau.
+# =============================================================================
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    platform: market
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Les cinq microservices Node/Fastify. Même chemin, même registre de
+  # métriques partout (src/config/metrics.ts) : les requêtes d'alerte sont donc
+  # écrites une fois pour tous.
+  - job_name: services
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["auth-service:3000"]
+        labels: { service: auth-service }
+      - targets: ["orders-service:3000"]
+        labels: { service: orders-service }
+      - targets: ["stock-service:3000"]
+        labels: { service: stock-service }
+      - targets: ["payment-service:3000"]
+        labels: { service: payment-service }
+      - targets: ["catalog-service:3000"]
+        labels: { service: catalog-service }
+
+  # BFF du dashboard (Python FastAPI).
+  - job_name: dashboard-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["dashboard-api:8010"]
+        labels: { service: dashboard-api }
+
+  # Gateway : débit et codes HTTP vus de l'entrée unique, par routeur. C'est la
+  # vue « côté client », celle qui compte pour l'onglet Observabilité.
+  - job_name: gateway
+    static_configs:
+      - targets: ["gateway:9100"]
+        labels: { service: gateway }
+
+  # Suivi du flux Kafka (volet 4) : décalage des groupes de consommateurs et
+  # position de chaque partition. Le débit (messages/s) se déduit de la
+  # progression de `kafka_topic_partition_current_offset`.
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+        labels: { service: kafka }
+
+  # Métriques dérivées des TRACES (connecteur spanmetrics du collecteur) :
+  # nombre d'appels et durée par service et par opération, y compris pour les
+  # appels de service à service. Complète, et ne remplace pas, les `/metrics`
+  # des services.
+  - job_name: traces
+    static_configs:
+      - targets: ["otel-collector:8889"]
+        labels: { service: otel-collector }
+
+  # Le collecteur lui-même : spans reçus, spans refusés, files pleines.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+        labels: { service: otel-collector }

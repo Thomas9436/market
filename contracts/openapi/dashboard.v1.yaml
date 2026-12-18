@@ -1,0 +1,1582 @@
+# Contrat de l'API Dashboard (BFF de l'écran, dossier data/dashboard-api/).
+#
+# Ce service ne possède aucune donnée : il sert ce que Spark a déjà calculé et
+# publié dans la zone `consumption` du Lakehouse (MinIO + Delta). Il ne lit
+# jamais une base d'un microservice ; les chiffres viennent du Lakehouse, et
+# l'état du stock en direct reste au Stock (API `/v1/inventory`).
+#
+# `x-required-roles` est la source unique des droits : data/dashboard-api/security.py
+# lit CE fichier au démarrage. Tableau vide = route publique (`security: []` obligatoire).
+# Changer un droit = changer ce contrat, jamais le code.
+#
+# Les onglets de l'écran ne sont PAS le contrôle d'accès : masquer un onglet est
+# du confort, le contrôle est le 403 rendu ici.
+#
+# JSON en camelCase (convention du projet), colonnes et champs Parquet en
+# snake_case : la conversion est faite dans le service.
+openapi: 3.1.0
+
+info:
+  title: Market — API Dashboard
+  version: 1.0.0
+  description: |
+    Agrégats servis aux onglets du dashboard : **Vue d'ensemble** (commandes par
+    heure) et **Logistique** (taux de remplissage des entrepôts).
+
+    **Origine des chiffres** : objets publiés par les jobs Spark dans
+    `s3a://consumption/` — `overview/orders-hourly.json` et
+    `inventory-current/*.parquet`. Rien n'est calculé à la volée ici, et aucune
+    valeur n'est écrite à la main.
+
+    **503 plutôt qu'un zéro** : si le relevé n'a pas encore été publié, l'API
+    répond `503` au lieu d'inventer une valeur vide — un graphique à plat
+    ressemble à une vraie mesure, une erreur non.
+
+    **Sécurité** : la gateway rejette les jetons absents ou invalides (401,
+    middleware ForwardAuth), et ce service **revérifie** la signature RS256 via
+    la JWKS d'`auth-service` puis contrôle le rôle (403). Chaque refus est écrit
+    dans `ops.app_logs` avec le rôle présenté (rôle PostgreSQL `svc_dashboard`,
+    qui n'a que ce droit).
+  contact:
+    name: Équipe Market
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: http://localhost:8080/api
+    description: |
+      Via la gateway Traefik (chemin normal). Le préfixe `/api` est retiré par
+      le middleware `strip-api` : il distingue les appels de données des pages
+      servies par la même entrée.
+  - url: http://dashboard-api:8010
+    description: Appel direct entre conteneurs (réseau Docker interne)
+
+tags:
+  - name: Vue d'ensemble
+    description: Onglet 1 — chiffres du jour calculés par Spark Structured Streaming
+  - name: Commandes
+    description: Onglet 2 — parcours d'une commande dans Kafka et le Lakehouse
+  - name: Logistique
+    description: Onglet 4 — remplissage des entrepôts issu du Lakehouse
+  - name: Exploitation
+    description: Sondes de santé (publiques, utilisées par Docker et Kubernetes)
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ------------------------------------------------------------ Vue d'ensemble
+  /v1/dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      summary: Chiffres du jour de l'onglet « Vue d'ensemble »
+      description: |
+        Commandes payées, chiffre d'affaires, panier moyen et unités vendues du
+        jour demandé, état de rupture du catalogue et entrepôts en saturation.
+
+        **Deux sources, dans cet ordre de préférence** — `sources` dit laquelle a
+        servi pour chaque bloc :
+
+        - `stream` (temps réel) : les ventes viennent de
+          `consumption/overview/orders-daily-live.json`, publié par le flux des
+          commandes (`orders_stream_overview.py`) : socle batch des ventes ∪
+          `order_paid` reçus de Kafka, **dédoublonnés sur `order_id`**, puis
+          rapprochés de PostgreSQL jour par jour avec la requête du batch
+          (`reconciliation`). Le stock et les entrepôts viennent du relevé
+          d'alertes du flux de stock (`stock-alerts.json`, ADR-012) : ce sont donc
+          **les mêmes chiffres** que `GET /v1/dashboard/alerts`.
+        - `batch` (repli, si le flux n'a rien publié) :
+          `consumption/overview/summary.json`, publié par `overview_summary.py`
+          (`python market.py lake-run`).
+
+        **Rien n'est calculé ici** : le panier moyen est arrondi par le job, pour
+        que deux écrans ne puissent pas l'arrondir différemment. `generatedAt` est
+        la date du **plus ancien** des relevés utilisés : un dashboard muet sur sa
+        fraîcheur laisse croire au temps réel. Le stock et les entrepôts sont un
+        **état courant**, pas une photo du jour demandé.
+
+        Un jour sans vente répond **200** avec `orders: 0` : c'est une information,
+        contrairement à un relevé absent, qui donne un 503.
+      tags: [Vue d'ensemble]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      parameters:
+        - name: day
+          in: query
+          required: false
+          description: "Jour observé (défaut : aujourd'hui à Paris)"
+          schema:
+            type: string
+            format: date
+          example: "2026-12-08"
+      responses:
+        "200":
+          description: Chiffres du jour demandé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/overview/orders:
+    get:
+      operationId: getOverviewOrders
+      summary: Commandes par heure pour un jour donné
+      description: |
+        Relevé publié par `orders_stream_overview.py` dans
+        `s3a://consumption/overview/orders-hourly.json`, filtré sur le jour
+        demandé. Les heures sont rendues dans le fuseau **Europe/Paris** avec
+        leur décalage, jamais en heure « nue » : un graphique horaire lu dans un
+        autre fuseau serait faux.
+
+        Sans paramètre `day`, le jour courant à Paris est utilisé.
+      tags: [Vue d'ensemble]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      parameters:
+        - name: day
+          in: query
+          required: false
+          description: "Jour observé (défaut : aujourd'hui à Paris)"
+          schema:
+            type: string
+            format: date
+          example: "2026-12-08"
+      responses:
+        "200":
+          description: Relevé horaire du jour demandé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OverviewOrders"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  # ---------------------------------------------------------------- Logistique
+  /v1/dashboard/logistics:
+    get:
+      operationId: getLogisticsFill
+      summary: Taux de remplissage de chaque entrepôt
+      description: |
+        Dernier état connu des entrepôts, publié dans
+        `s3a://consumption/inventory-current/` par le flux Spark des mouvements
+        de stock (ADR-012). `overCapacityThreshold` reprend le seuil d'alerte
+        propre à l'entrepôt (90 % par défaut), et `lastEventAt` dit de quand
+        date le dernier mouvement connu.
+
+        Vue **Lakehouse**, donc différée de quelques secondes : l'état
+        transactionnel en direct est celui du Stock (`GET /v1/warehouses`).
+      tags: [Logistique]
+      x-required-roles: [admin, analyst, logistics]
+      responses:
+        "200":
+          description: Un élément par entrepôt, trié par identifiant
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WarehouseStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  # ------------------------------------------------------------------ Alertes
+  /v1/dashboard/alerts:
+    get:
+      operationId: getStockAlerts
+      summary: Alertes en direct (rupture proche, entrepôt saturé)
+      description: |
+        Alertes calculées par le flux Spark à chaque micro-lot et publiées dans
+        `s3a://consumption/overview/stock-alerts.json` (ADR-012) : elles tiennent
+        donc compte du dernier mouvement de stock reçu sur Kafka.
+
+        Trois types, décidés sur l'état courant (flux + socle batch) :
+
+        - `OUT_OF_STOCK` — plus rien de disponible pour ce produit, tous
+          entrepôts confondus ;
+        - `NEAR_STOCKOUT` — disponible au-dessous du stock de sécurité ;
+        - `WAREHOUSE_SATURATED` — taux de remplissage au-dessus du seuil de
+          l'entrepôt.
+
+        Maille : les deux premiers types sont calculés **par produit, tous
+        entrepôts confondus**, car c'est la question de l'écran (« ce produit
+        risque-t-il de manquer ? »). `GET /v1/inventory/low-stock` de l'API Stock
+        répond par **ligne de stock** (un produit dans un entrepôt) : ses
+        chiffres sont plus élevés, ce n'est pas une incohérence.
+
+        `counts` est toujours exact ; `alerts` est borné aux 50 plus graves, et
+        `truncated` le dit.
+      tags: [Vue d'ensemble]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        "200":
+          description: Relevé d'alertes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertsSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/shop-activity:
+    get:
+      operationId: getShopActivity
+      summary: Cas d'usage temps réel de la boutique (panier abandonné, pic de fraude)
+      description: |
+        Relevé publié par `shop_stream_usecases.py` dans
+        `s3a://consumption/overview/shop-activity.json` (ADR-014). Deux cas
+        d'usage du volet 4, calculés sur des **fenêtres de session** :
+
+        - `ABANDONED_CART` — une session a ajouté au panier puis s'est arrêtée
+          sans passer en caisse. C'est une *absence* d'événement : elle ne peut
+          être constatée qu'à la fermeture de la fenêtre de session, après 20
+          minutes d'inactivité.
+        - `FRAUD_SPIKE` — au moins 3 paiements refusés pour le **même client**
+          en moins de 15 minutes (fenêtre glissante sur les événements de
+          commande). Un refus isolé est normal : c'est la règle des 200 € de
+          `payment-service`.
+
+        `funnel.closedSessions` ne compte que les sessions **closes**. Une
+        session encore ouverte au watermark n'est pas jugée : un visiteur qui
+        vient d'ajouter au panier est en train d'acheter, pas en train
+        d'abandonner.
+
+        Les listes sont bornées aux 50 éléments les plus récents, `truncated` le
+        dit, et `counts` reste exact.
+      tags: [Vue d'ensemble]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        "200":
+          description: Relevé d'activité de la boutique
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopActivity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/stream:
+    get:
+      operationId: getStreamHealth
+      summary: Suivi des flux Kafka (messages/s, retard, messages hors contrat)
+      description: |
+        Exigence « suivi du flux » du volet 4, un relevé par flux ingéré
+        (commandes, stock, clics), publié par chaque job d'ingestion dans
+        `s3a://consumption/overview/stream-health/<flux>.json`.
+
+        `lagMessages` est la différence entre ce que le topic contient et ce que
+        la zone `raw` a retenu d'unique. Les jobs Spark gardent leurs offsets
+        dans leur **checkpoint** et non dans un groupe de consommateurs : ce
+        retard ne peut donc pas venir de `kafka-exporter`, il est mesuré par le
+        job lui-même.
+
+        `messagesPerSecond` est mesuré sur la **dernière minute d'activité du
+        topic**, pas sur la durée du job : rattraper quatre heures en dix
+        secondes n'est pas un débit.
+
+        Un flux jamais lancé est simplement absent de la liste ; la réponse ne
+        passe en `503` que si aucun flux n'a publié.
+      tags: [Exploitation]
+      x-required-roles: [admin, analyst, logistics]
+      responses:
+        "200":
+          description: Un relevé par flux ingéré
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StreamHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/services:
+    get:
+      operationId: getServicesHealth
+      summary: Santé de chaque service (onglet Observabilité)
+      description: |
+        Onglet 5. **Seule route de ce contrat qui ne lit pas le Lakehouse** :
+        les chiffres viennent de **Prometheus**, qui scrute les `/metrics` des
+        services. C'est assumé — la santé d'un service est une mesure de
+        l'instant, pas un agrégat à publier dans une zone `consumption`.
+
+        Un service par ligne, avec :
+
+        - `up` — la cible répond-elle à la collecte ;
+        - `requestsPerSecond` et `errorRatePct` — débit et part de 5xx sur les 5
+          dernières minutes ;
+        - `latencyP95Ms` — 95ᵉ centile, calculé par Prometheus sur l'histogramme ;
+        - `status` — `OK`, `DEGRADE` (erreurs ou latence au-dessus du seuil) ou
+          `KO` (cible injoignable).
+
+        Réservée à `admin` : c'est le seul rôle à qui le projet montre l'onglet
+        Observabilité (ADR-011). Répond `503` si Prometheus est injoignable, au
+        lieu d'afficher des zéros qui ressembleraient à une plateforme muette.
+      tags: [Exploitation]
+      x-required-roles: [admin]
+      responses:
+        "200":
+          description: Un état par service collecté
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServiceHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  # --------------------------------------------------------------- Exploitation
+  /v1/dashboard/sales-history:
+    get:
+      operationId: getSalesHistory
+      summary: Ventes des 30 derniers jours (tendance, produits, entrepôts, canaux)
+      description: |
+        Relevé publié par le batch `sales_history.py` dans
+        `s3a://consumption/overview/sales-history.json`. Il part des agrégats
+        de ventes **déjà rapprochés de PostgreSQL** (`gross-sales-daily`,
+        `gross-sales-by-product-warehouse`, `gross-sales-lines`) : l'historique
+        des 120 000 commandes du jeu de données, qui n'est jamais passé par
+        Kafka et que le relevé horaire du flux ne peut donc pas montrer.
+
+        - `days` — un point par jour de paiement (Europe/Paris), du plus ancien
+          au plus récent ;
+        - `totals` / `previous` — la période et les 30 jours qui la précèdent,
+          pour l'évolution ;
+        - `topProducts` — les 10 produits au plus fort chiffre d'affaires ;
+        - `warehouses` — le chiffre d'affaires par entrepôt d'expédition ;
+        - `channels` — par canal de vente (`WEB`, `MOBILE_APP`, `MARKETPLACE`).
+
+        Même définition que le reste du projet : une vente est une commande
+        **payée**, datée du paiement.
+      tags: [Vue d'ensemble]
+      x-required-roles: [admin, catalog_manager, analyst, logistics]
+      responses:
+        "200":
+          description: Historique des ventes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesHistory"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/lakehouse:
+    get:
+      operationId: getLakehouse
+      summary: Le Lakehouse derrière les écrans (catalogue de données, versions Delta)
+      description: |
+        Deux lectures du Data Lake, sans Spark ni SQL :
+
+        - `datasets` — le **catalogue de données** publié par `data_catalog.py`
+          dans `s3a://consumption/catalog/data-catalog.json` : pour chaque table
+          ou relevé, sa zone, son origine, son responsable, s'il contient des
+          données personnelles, et sa fraîcheur **mesurée** ;
+        - `history` — l'historique **Delta** de quelques tables, lu directement
+          dans leur journal de transactions (`_delta_log/*.json`) : version,
+          date, opération, lignes écrites. C'est ce qui permet le time-travel
+          (`versionAsOf`) : chaque version reste lisible.
+
+        `catalogGeneratedAt` dit quand le catalogue a été mesuré ; l'historique,
+        lui, est lu à chaque appel.
+      tags: [Logistique]
+      x-required-roles: [admin, analyst, logistics]
+      responses:
+        "200":
+          description: Catalogue de données et historique Delta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LakehouseOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/order-journey:
+    get:
+      operationId: getOrderJourney
+      summary: Le parcours d'une commande dans Kafka et le Lakehouse
+      description: |
+        Ce que la plateforme a fait d'une commande **après** PostgreSQL, lu dans
+        le Lakehouse :
+
+        - `events` — chaque événement reçu de Kafka pour cette commande
+          (`raw/order-events/`, doublons compris) : type, heure métier,
+          partition et offset Kafka, heure d'ingestion par Spark ;
+        - `registries` — sa présence dans les registres dédoublonnés du flux
+          (`staging/orders-live/`, `staging/orders-paid-live/`), d'où sont
+          **recalculés** les chiffres du jour et les commandes par heure ;
+        - `traceId` — l'identifiant de la trace OpenTelemetry porté par
+          l'enveloppe de l'événement, pour l'ouvrir dans Tempo.
+
+        Une commande du jeu de données (écrite par le générateur, jamais passée
+        par Kafka) répond `200` avec `events` vide : elle n'est connue que du
+        batch.
+      tags: [Commandes]
+      x-required-roles: [admin, analyst, logistics]
+      parameters:
+        - name: orderRef
+          in: query
+          required: true
+          description: Référence de la commande
+          schema:
+            type: string
+            pattern: "^ORD-[0-9]{8}$"
+      responses:
+        "200":
+          description: Parcours de la commande
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderJourney"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /v1/dashboard/services/timeseries:
+    get:
+      operationId: getServicesTimeseries
+      summary: Courbes de l'onglet Observabilité (débit, latence, refus) sur les dernières minutes
+      description: |
+        Comme `getServicesHealth`, lu dans **Prometheus** et pas dans le
+        Lakehouse : ce sont des mesures de l'instant. Chaque série est un
+        `query_range` PromQL, un point par `stepSeconds` :
+
+        - `throughput` — requêtes/s par service ;
+        - `latencyP95` — 95ᵉ centile en millisecondes par service ;
+        - `gateway` — réponses/s de la gateway par famille de code
+          (`2xx`, `4xx`, `429`, `5xx`) : la limitation de débit se voit ici ;
+        - `resilience` — appels refusés par le **bulkhead** et circuits
+          **ouverts**, par dépendance d'`orders-service`.
+
+        Réservée à `admin`, comme le reste de l'onglet. `503` si Prometheus est
+        injoignable.
+      tags: [Exploitation]
+      x-required-roles: [admin]
+      parameters:
+        - name: minutes
+          in: query
+          required: false
+          description: Fenêtre observée, en minutes
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 60
+            default: 15
+      responses:
+        "200":
+          description: Séries temporelles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServicesTimeseries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SnapshotUnavailable"
+
+  /health:
+    get:
+      operationId: getHealth
+      summary: Le service est-il vivant ?
+      description: Ne contacte ni MinIO ni PostgreSQL. Utilisé par le `healthcheck` du conteneur.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Service vivant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      operationId: getReady
+      summary: Le service peut-il servir du trafic ?
+      description: |
+        Vérifie que MinIO répond et que la JWKS d'`auth-service` est joignable :
+        sans elle, aucun jeton ne pourrait être validé.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Prêt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Dépendance injoignable — ne pas envoyer de trafic
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT **RS256** émis par `auth-service`, validé via sa JWKS
+        (`GET /.well-known/jwks.json`). Claims utilisés : `sub`, `roles`, `exp`.
+        La gateway rejette déjà les jetons absents ou invalides (401) ; le
+        service revérifie malgré tout (défense en profondeur, il est joignable
+        sur le réseau Docker) et contrôle le rôle (403).
+
+  responses:
+    BadRequest:
+      description: Paramètre invalide (par exemple un `day` qui n'est pas une date)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Jeton valide mais rôle insuffisant
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    SnapshotUnavailable:
+      description: Le relevé n'a pas encore été publié par Spark
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required: [day, timezone, generatedAt, orders, stock, warehouses, sources]
+      properties:
+        day:
+          type: string
+          format: date
+          description: Jour observé, à Paris
+        timezone:
+          type: string
+          examples: ["Europe/Paris"]
+        generatedAt:
+          type: string
+          format: date-time
+          description: Date de publication du plus ancien des relevés utilisés (fraîcheur de la donnée)
+        orders:
+          $ref: "#/components/schemas/DaySales"
+        stock:
+          $ref: "#/components/schemas/StockHealth"
+        warehouses:
+          $ref: "#/components/schemas/WarehousesHealth"
+        sources:
+          $ref: "#/components/schemas/SummarySources"
+        reconciliation:
+          oneOf:
+            - $ref: "#/components/schemas/DailyReconciliation"
+            - type: "null"
+          description: Dernier rapprochement des ventes par jour avec PostgreSQL (source `stream` seulement)
+
+    SummarySources:
+      type: object
+      additionalProperties: false
+      required: [orders, stock]
+      properties:
+        orders:
+          $ref: "#/components/schemas/SummarySource"
+        stock:
+          $ref: "#/components/schemas/SummarySource"
+
+    SummarySource:
+      type: object
+      additionalProperties: false
+      required: [kind, generatedAt, job]
+      properties:
+        kind:
+          type: string
+          enum: [stream, batch]
+          description: "`stream` = flux Kafka + Spark en continu ; `batch` = dernier `lake-run`"
+        generatedAt:
+          type: string
+          format: date-time
+        job:
+          type: string
+          description: Job Spark qui a publié le relevé
+          examples: ["orders_stream_overview.py"]
+        streamSince:
+          type: [string, "null"]
+          format: date-time
+          description: Premier paiement vu par le flux (avant, les ventes viennent du socle batch)
+        batchBaseAt:
+          type: [string, "null"]
+          format: date-time
+          description: Date du socle batch fusionné avec le flux ; `null` si `lake-run` n'a jamais tourné
+        ordersFromStream:
+          type: [integer, "null"]
+          minimum: 0
+          description: Commandes du jour comptées grâce au flux (les autres viennent du socle)
+
+    DailyReconciliation:
+      type: object
+      additionalProperties: false
+      required: [checkedAt, daysChecked, closedDaysMatch, mismatches]
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
+        daysChecked:
+          type: integer
+          minimum: 0
+        closedDaysMatch:
+          type: boolean
+          description: Les jours révolus coïncident avec PostgreSQL (commandes, CA, unités)
+        mismatches:
+          type: array
+          items:
+            $ref: "#/components/schemas/DayComparison"
+        currentDay:
+          oneOf:
+            - $ref: "#/components/schemas/DayComparison"
+            - type: "null"
+          description: Jour en cours, comparé pour information
+
+    DayComparison:
+      type: object
+      additionalProperties: false
+      required: [day, orders, postgresOrders, revenueCents, postgresRevenueCents]
+      properties:
+        day:
+          type: string
+          format: date
+        orders:
+          type: integer
+          minimum: 0
+        postgresOrders:
+          type: integer
+          minimum: 0
+        revenueCents:
+          type: integer
+          minimum: 0
+        postgresRevenueCents:
+          type: integer
+          minimum: 0
+        matches:
+          type: boolean
+
+    DaySales:
+      type: object
+      additionalProperties: false
+      required: [count, revenueCents, averageBasketCents, unitsSold]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          description: Commandes payées du jour (transactions rapprochées)
+        revenueCents:
+          type: integer
+          minimum: 0
+          description: Chiffre d'affaires brut, **en centimes** (convention du projet)
+        averageBasketCents:
+          type: [integer, "null"]
+          minimum: 0
+          description: "`revenueCents / count`, arrondi par le job ; `null` sans aucune vente"
+        unitsSold:
+          type: integer
+          minimum: 0
+
+    StockHealth:
+      type: object
+      additionalProperties: false
+      required: [productsTracked, outOfStock, nearStockout, stockoutRatePct, nextStockouts]
+      properties:
+        productsTracked:
+          type: integer
+          minimum: 0
+          description: Produits ayant au moins une ligne de stock
+        outOfStock:
+          type: integer
+          minimum: 0
+          description: Produits dont le disponible est nul **sur tous les entrepôts**
+        nearStockout:
+          type: integer
+          minimum: 0
+          description: Produits encore vendables mais au-dessous de leur stock de sécurité
+        stockoutRatePct:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: "`outOfStock / productsTracked × 100`"
+        nextStockouts:
+          type: array
+          description: Les produits les plus proches de la rupture (10 au plus)
+          items:
+            $ref: "#/components/schemas/NearStockout"
+
+    NearStockout:
+      type: object
+      additionalProperties: false
+      required: [productId, available, safetyStock]
+      properties:
+        productId:
+          type: integer
+          minimum: 1
+        available:
+          type: integer
+          minimum: 0
+          description: "`quantity - reserved`, cumulé sur les entrepôts"
+        safetyStock:
+          type: integer
+          minimum: 0
+          description: Seuil de réapprovisionnement cumulé
+
+    WarehousesHealth:
+      type: object
+      additionalProperties: false
+      required: [total, saturated, saturatedCodes]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        saturated:
+          type: integer
+          minimum: 0
+          description: Entrepôts au-dessus de leur seuil d'alerte
+        saturatedCodes:
+          type: array
+          items:
+            type: string
+          examples: [["WH-PAR"]]
+
+    OverviewOrders:
+      type: object
+      additionalProperties: false
+      required: [day, timezone, hourlyOrders]
+      properties:
+        day:
+          type: string
+          format: date
+          description: Jour observé, à Paris
+        timezone:
+          type: string
+          description: Fuseau dans lequel les heures sont rendues
+          examples: ["Europe/Paris"]
+        hourlyOrders:
+          type: array
+          description: Une entrée par heure ayant reçu au moins une commande
+          items:
+            $ref: "#/components/schemas/HourlyOrderCount"
+
+    HourlyOrderCount:
+      type: object
+      additionalProperties: false
+      required: [hourStart, orderCount]
+      properties:
+        hourStart:
+          type: string
+          format: date-time
+          description: Début de l'heure, avec décalage horaire
+          examples: ["2026-12-08T15:00:00+01:00"]
+        orderCount:
+          type: integer
+          minimum: 0
+          description: Commandes distinctes (dédupliquées sur `order_id`) dans l'heure
+
+    WarehouseStatus:
+      type: object
+      additionalProperties: false
+      required: [warehouseId, code, unitsInStock, capacityUnits, fillRatePct, overCapacityThreshold]
+      properties:
+        warehouseId:
+          type: integer
+          description: >-
+            Identifiant de l'entrepôt, le MÊME que celui de `GET /v1/warehouses`
+            (API Stock). Entier, comme en base.
+          examples: [1]
+        code:
+          type: string
+          description: Code lisible de l'entrepôt, pour l'affichage
+          examples: ["WH-PAR-N"]
+        unitsInStock:
+          type: [integer, "null"]
+          minimum: 0
+        capacityUnits:
+          type: [integer, "null"]
+          minimum: 0
+        fillRatePct:
+          type: [number, "null"]
+          minimum: 0
+          description: "`unitsInStock / capacityUnits × 100`"
+        alertThresholdPct:
+          type: [number, "null"]
+          minimum: 0
+          description: Seuil d'alerte propre à cet entrepôt, celui qui a servi au calcul
+        overCapacityThreshold:
+          type: [boolean, "null"]
+          description: Vrai au-delà du seuil d'alerte de l'entrepôt (90 % par défaut)
+        lastEventAt:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            Heure du dernier mouvement de stock connu pour cet entrepôt
+            (`occurred_at` de l'événement). `null` quand aucun mouvement n'est
+            encore passé par le flux : le chiffre vient alors de la photo batch.
+
+    ServiceHealth:
+      type: object
+      additionalProperties: false
+      required: [service, up, status]
+      properties:
+        service:
+          type: string
+          description: Nom du service tel que Prometheus l'étiquette
+        up:
+          type: boolean
+        status:
+          type: string
+          enum: [OK, DEGRADE, KO]
+        requestsPerSecond:
+          type: [number, "null"]
+        errorRatePct:
+          type: [number, "null"]
+          description: Part de réponses 5xx sur les 5 dernières minutes
+        latencyP95Ms:
+          type: [number, "null"]
+
+    ShopActivity:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, window, funnel, counts, truncated, abandonedCarts, fraudSpikes]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        window:
+          type: object
+          additionalProperties: false
+          required: [sessionGap, watermark]
+          description: Réglages du flux, affichés à l'écran pour que le chiffre soit interprétable
+          properties:
+            sessionGap:
+              type: string
+              description: Inactivité qui ferme une session (ex. « 20 minutes »)
+            watermark:
+              type: string
+              description: Retard accepté pour un clic (ex. « 10 minutes »)
+        funnel:
+          $ref: "#/components/schemas/ShopFunnel"
+        counts:
+          type: object
+          additionalProperties: false
+          required: [abandonedCarts, fraudSpikes]
+          properties:
+            abandonedCarts:
+              type: integer
+              minimum: 0
+            fraudSpikes:
+              type: integer
+              minimum: 0
+        truncated:
+          type: boolean
+        abandonedCarts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AbandonedCart"
+        fraudSpikes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FraudSpike"
+        topProductsViewed:
+          type: array
+          description: Produits les plus mis au panier sur la période observée
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, sessions]
+            properties:
+              productId:
+                type: integer
+              sessions:
+                type: integer
+
+    ShopFunnel:
+      type: object
+      additionalProperties: false
+      required: [closedSessions, sessionsWithCart, checkoutsStarted, abandonedCarts]
+      properties:
+        closedSessions:
+          type: integer
+          minimum: 0
+          description: Sessions dont la fenêtre est fermée — les seules qu'on puisse juger
+        sessionsWithCart:
+          type: integer
+          minimum: 0
+        checkoutsStarted:
+          type: integer
+          minimum: 0
+        abandonedCarts:
+          type: integer
+          minimum: 0
+        abandonRatePct:
+          type: [number, "null"]
+          description: Abandons rapportés aux sessions AVEC panier (jamais à toutes les sessions)
+        firstSessionAt:
+          type: [string, "null"]
+          format: date-time
+        lastSessionAt:
+          type: [string, "null"]
+          format: date-time
+
+    AbandonedCart:
+      type: object
+      additionalProperties: false
+      required: [kind, severity, sessionId, lastSeenAt]
+      properties:
+        kind:
+          type: string
+          enum: [ABANDONED_CART]
+        severity:
+          type: string
+          enum: [ALERTE]
+        sessionId:
+          type: string
+          description: Code aléatoire de session — aucune donnée personnelle
+        sessionStart:
+          type: [string, "null"]
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        clicks:
+          type: integer
+        cartAdds:
+          type: integer
+        unitsInCart:
+          type: integer
+        products:
+          type: array
+          items:
+            type: integer
+
+    FraudSpike:
+      type: object
+      additionalProperties: false
+      required: [kind, severity, customerRef, refusedCount, windowStart, windowEnd]
+      properties:
+        kind:
+          type: string
+          enum: [FRAUD_SPIKE]
+        severity:
+          type: string
+          enum: [CRITIQUE]
+        customerRef:
+          type: string
+          description: Référence du client, PAS son email
+        refusedCount:
+          type: integer
+          minimum: 3
+        refusedCents:
+          type: integer
+          description: Montant cumulé des tentatives refusées, en centimes
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+        orderRefs:
+          type: array
+          items:
+            type: string
+        reasons:
+          type: array
+          items:
+            type: string
+
+    StreamHealth:
+      type: object
+      additionalProperties: false
+      required: [flux, topic, job, generatedAt, messagesPublished, messagesIngested, lagMessages]
+      properties:
+        flux:
+          type: string
+          description: Nom du flux (commandes, stock, clics)
+        topic:
+          type: string
+        job:
+          type: string
+          description: Job Spark qui a publié ce relevé
+        generatedAt:
+          type: string
+          format: date-time
+        messagesPublished:
+          type: integer
+          description: Messages présents dans le topic
+        messagesIngested:
+          type: integer
+          description: event_id distincts retenus dans la zone `raw`
+        rowsRaw:
+          type: integer
+          description: Lignes de la zone `raw`, doublons compris (preuve de la déduplication)
+        duplicatesKept:
+          type: integer
+        lagMessages:
+          type: integer
+          description: Retard d'ingestion, mesuré par le job (offsets dans son checkpoint)
+        messagesPerSecond:
+          type: number
+          description: Débit sur la dernière minute d'activité du topic
+        invalidMessages:
+          type: integer
+          description: Messages hors contrat (temps d'événement ou champ clé absent)
+        lastMessageAt:
+          type: [string, "null"]
+          format: date-time
+
+    AlertsSnapshot:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, counts, truncated, alerts]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+          description: Heure de publication du relevé par le flux Spark
+        counts:
+          $ref: "#/components/schemas/AlertCounts"
+        truncated:
+          type: boolean
+          description: Vrai si des alertes existent au-delà des 50 renvoyées
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockAlert"
+
+    AlertCounts:
+      type: object
+      additionalProperties: false
+      required: [outOfStock, nearStockout, warehousesSaturated]
+      properties:
+        outOfStock:
+          type: integer
+          minimum: 0
+        nearStockout:
+          type: integer
+          minimum: 0
+        warehousesSaturated:
+          type: integer
+          minimum: 0
+
+    StockAlert:
+      type: object
+      additionalProperties: false
+      required: [kind, severity]
+      properties:
+        kind:
+          type: string
+          enum: [OUT_OF_STOCK, NEAR_STOCKOUT, WAREHOUSE_SATURATED]
+        severity:
+          type: string
+          enum: [CRITIQUE, ALERTE]
+        productId:
+          type: [integer, "null"]
+          description: Renseigné pour une alerte de produit
+        warehouseId:
+          type: [integer, "null"]
+          description: Renseigné pour une alerte d'entrepôt
+        code:
+          type: [string, "null"]
+          description: Code de l'entrepôt concerné
+        available:
+          type: [integer, "null"]
+          description: Unités disponibles (tous entrepôts) pour une alerte de produit
+        threshold:
+          type: [integer, "null"]
+          description: Seuil franchi — stock de sécurité, ou seuil de remplissage en %
+        fillRatePct:
+          type: [number, "null"]
+        lastEventAt:
+          type: [string, "null"]
+          format: date-time
+          description: Dernier mouvement de stock connu pour cet objet
+
+    SalesHistory:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, timezone, periodDays, days, totals, previous, topProducts, warehouses, channels]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+          examples: [Europe/Paris]
+        periodDays:
+          type: integer
+          minimum: 1
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalesDay"
+        totals:
+          $ref: "#/components/schemas/SalesTotals"
+        previous:
+          $ref: "#/components/schemas/SalesTotals"
+        topProducts:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/SalesByProduct"
+        warehouses:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalesByWarehouse"
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalesByChannel"
+
+    SalesDay:
+      type: object
+      additionalProperties: false
+      required: [day, orders, revenueCents, unitsSold]
+      properties:
+        day:
+          type: string
+          format: date
+        orders:
+          type: integer
+          minimum: 0
+        revenueCents:
+          type: integer
+          minimum: 0
+        unitsSold:
+          type: integer
+          minimum: 0
+        averageBasketCents:
+          type: [integer, "null"]
+
+    SalesTotals:
+      type: object
+      additionalProperties: false
+      required: [fromDay, toDay, orders, revenueCents, unitsSold]
+      properties:
+        fromDay:
+          type: string
+          format: date
+        toDay:
+          type: string
+          format: date
+        orders:
+          type: integer
+          minimum: 0
+        revenueCents:
+          type: integer
+          minimum: 0
+        unitsSold:
+          type: integer
+          minimum: 0
+        averageBasketCents:
+          type: [integer, "null"]
+
+    SalesByProduct:
+      type: object
+      additionalProperties: false
+      required: [productId, orders, revenueCents, unitsSold]
+      properties:
+        productId:
+          type: integer
+          minimum: 1
+        orders:
+          type: integer
+          minimum: 0
+        revenueCents:
+          type: integer
+          minimum: 0
+        unitsSold:
+          type: integer
+          minimum: 0
+
+    SalesByWarehouse:
+      type: object
+      additionalProperties: false
+      required: [code, revenueCents, unitsSold]
+      properties:
+        warehouseId:
+          type: [integer, "null"]
+          description: "`null` : lignes sans entrepôt attribué (données historiques)"
+        code:
+          type: string
+        revenueCents:
+          type: integer
+          minimum: 0
+        unitsSold:
+          type: integer
+          minimum: 0
+
+    SalesByChannel:
+      type: object
+      additionalProperties: false
+      required: [channel, orders, revenueCents]
+      properties:
+        channel:
+          type: string
+          enum: [WEB, MOBILE_APP, MARKETPLACE]
+        orders:
+          type: integer
+          minimum: 0
+        revenueCents:
+          type: integer
+          minimum: 0
+
+    LakehouseOverview:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, catalogGeneratedAt, zones, datasets, uncataloged, history]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        catalogGeneratedAt:
+          type: string
+          format: date-time
+        zones:
+          type: array
+          items:
+            $ref: "#/components/schemas/LakeZone"
+        datasets:
+          type: array
+          items:
+            $ref: "#/components/schemas/LakeDataset"
+        uncataloged:
+          type: array
+          description: Tables Delta trouvées dans le lac sans fiche au catalogue (doit être vide).
+          items:
+            type: string
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeltaTableHistory"
+
+    LakeZone:
+      type: object
+      additionalProperties: false
+      required: [zone, rule, datasets]
+      properties:
+        zone:
+          type: string
+          enum: [raw, staging, curated, consumption]
+        rule:
+          type: string
+          description: Règle de passage de la zone (ADR-004).
+        datasets:
+          type: integer
+          minimum: 0
+
+    LakeDataset:
+      type: object
+      additionalProperties: false
+      required: [path, zone, format, description, source, owner, job, personalData, state]
+      properties:
+        path:
+          type: string
+        zone:
+          type: string
+        format:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        owner:
+          type: string
+        job:
+          type: string
+        personalData:
+          type: string
+        state:
+          type: string
+          description: publiée, publié, absente ou absent.
+        lastUpdatedAt:
+          type: [string, "null"]
+          format: date-time
+        rows:
+          type: [integer, "null"]
+          minimum: 0
+        deltaVersion:
+          type: [integer, "null"]
+          minimum: 0
+
+    DeltaTableHistory:
+      type: object
+      additionalProperties: false
+      required: [table, latestVersion, versions]
+      properties:
+        table:
+          type: string
+        latestVersion:
+          type: [integer, "null"]
+          minimum: 0
+        versions:
+          type: array
+          description: Les versions les plus récentes, de la plus récente à la plus ancienne (10 au plus).
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/DeltaVersion"
+
+    DeltaVersion:
+      type: object
+      additionalProperties: false
+      required: [version, timestamp, operation]
+      properties:
+        version:
+          type: integer
+          minimum: 0
+        timestamp:
+          type: string
+          format: date-time
+        operation:
+          type: string
+        rowsWritten:
+          type: [integer, "null"]
+          minimum: 0
+
+    OrderJourney:
+      type: object
+      additionalProperties: false
+      required: [orderRef, checkedAt, traceId, duplicatesKept, events, registries]
+      properties:
+        orderRef:
+          type: string
+        checkedAt:
+          type: string
+          format: date-time
+        traceId:
+          type: [string, "null"]
+          description: Trace OpenTelemetry de la requête qui a créé la commande.
+        duplicatesKept:
+          type: integer
+          minimum: 0
+          description: Messages reçus en double et gardés en `raw` (écartés ensuite par `event_id`).
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/JourneyEvent"
+        registries:
+          type: object
+          additionalProperties: false
+          required: [created, paid]
+          properties:
+            created:
+              $ref: "#/components/schemas/JourneyRegistry"
+            paid:
+              $ref: "#/components/schemas/JourneyRegistry"
+
+    JourneyEvent:
+      type: object
+      additionalProperties: false
+      required: [eventId, eventType, occurredAt, kafkaPartition, kafkaOffset, kafkaTimestamp, ingestedAt]
+      properties:
+        eventId:
+          type: string
+        eventType:
+          type: string
+        occurredAt:
+          type: [string, "null"]
+          format: date-time
+        kafkaPartition:
+          type: integer
+          minimum: 0
+        kafkaOffset:
+          type: integer
+          minimum: 0
+        kafkaTimestamp:
+          type: string
+          format: date-time
+        ingestedAt:
+          type: string
+          format: date-time
+        traceId:
+          type: [string, "null"]
+
+    JourneyRegistry:
+      type: object
+      additionalProperties: false
+      required: [present]
+      properties:
+        present:
+          type: boolean
+        eventId:
+          type: [string, "null"]
+        kafkaOffset:
+          type: [integer, "null"]
+
+    ServicesTimeseries:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, stepSeconds, minutes, throughput, latencyP95, gateway, resilience]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        stepSeconds:
+          type: integer
+          minimum: 1
+        minutes:
+          type: integer
+        throughput:
+          type: array
+          description: Requêtes/s par service
+          items:
+            $ref: "#/components/schemas/TimeSerie"
+        latencyP95:
+          type: array
+          description: Latence p95 (ms) par service
+          items:
+            $ref: "#/components/schemas/TimeSerie"
+        gateway:
+          type: array
+          description: Réponses/s de la gateway par famille de code (2xx, 4xx, 429, 5xx)
+          items:
+            $ref: "#/components/schemas/TimeSerie"
+        resilience:
+          type: array
+          description: "Refus du bulkhead (par minute) et circuits ouverts (0/1), par dépendance"
+          items:
+            $ref: "#/components/schemas/TimeSerie"
+
+    TimeSerie:
+      type: object
+      additionalProperties: false
+      required: [label, points]
+      properties:
+        label:
+          type: string
+          examples: [orders-service, "429", "bulkhead payment-service"]
+        points:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [t, v]
+            properties:
+              t:
+                type: integer
+                description: Instant, en secondes depuis l'époque Unix
+              v:
+                type: [number, "null"]
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          examples: ["dashboard-api"]
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready]
+        checks:
+          type: object
+          additionalProperties: false
+          required: [minio, jwks]
+          properties:
+            minio:
+              type: string
+              enum: [ok]
+            jwks:
+              type: string
+              enum: [ok]
+
+    Problem:
+      type: object
+      description: Erreur au format `application/problem+json` (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          examples: ["https://market.local/problems/forbidden"]
+        title:
+          type: string
+          examples: ["Accès refusé"]
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+        requiredRoles:
+          type: array
+          description: Rôles acceptés par l'opération (renvoyé avec un 403)
+          items:
+            type: string

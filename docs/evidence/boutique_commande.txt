@@ -1,0 +1,32 @@
+Boutique : commande idempotente et lecture protégée
+Généré le 2026-12-08 — front construit (npm run build) lancé sur :3100, gateway sur :8080.
+
+1) POST /api/orders avec idempotency-key = c6ad1e74-d046-47e5-8eaa-eafe1b115944
+   HTTP 201
+   {"orderRef":"ORD-00130007","status":"PAID","totalCents":17998,
+    "items":[{"productId":1,"quantity":2,"unitPriceCents":8999,"warehouseId":1}],
+    "paymentId":"58b45193-edd2-4607-8d65-852563ea32fd"}
+   -> le prix vient du catalogue, pas du navigateur : le corps envoyé ne contient que
+      productId et quantity.
+
+2) REJEU du même POST avec la MÊME clé
+   HTTP 201
+   {"orderRef":"ORD-00130007", ... "paymentId":"58b45193-edd2-4607-8d65-852563ea32fd"}
+   -> même commande, même paiement : un double-clic ou un réessai après timeout
+      ne crée pas de seconde commande. La clé est créée une seule fois par passage
+      en caisse (useRef dans useCheckout), pas à chaque tentative.
+
+3) Cookie posé par le BFF : market_commandes = ORD-00130007 (httpOnly, SameSite=Lax)
+
+4) GET /api/orders/ORD-00130007 AVEC le cookie
+   HTTP 200 — avec statusHistory : PENDING -> STOCK_RESERVED -> PAID
+
+5) GET /api/orders/ORD-00130007 SANS le cookie
+   HTTP 403 {"message":"Cette commande n'a pas été passée depuis ce navigateur."}
+   -> sans cette garde, le compte technique svc-shop (service_account, qui a le droit
+      de lire TOUTES les commandes) laisserait énumérer ORD-00010001, ORD-00010002, …
+
+6) Commande de 269,97 € (> 200 €) : la saga vue du client
+   HTTP 201 ORD-00130008 PAYMENT_FAILED amount_above_limit 26997
+   -> ce n'est pas une erreur d'écran mais un résultat métier : la page de suivi dit
+      que rien n'a été débité et que le stock réservé a été rendu.

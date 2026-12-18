@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://market.local/contracts/events/stock_changed.json",
+  "title": "stock_changed",
+  "description": "La quantité d'un produit dans un entrepôt a changé (réservation, libération, consommation, réapprovisionnement). Publié par stock-service. Clé de partition = warehouse_id : les événements d'un même entrepôt restent ordonnés, et le calcul du taux de remplissage par entrepôt se répartit sur les partitions. Alimente l'alerte « rupture proche » et le taux de remplissage de l'onglet Logistique.",
+  "x-topic": "market.stock.events",
+  "x-partition-key": "aggregate_id = warehouse_id",
+  "allOf": [{ "$ref": "./envelope.json" }],
+  "properties": {
+    "event_type": { "const": "stock_changed" },
+    "aggregate_type": { "const": "stock" },
+    "payload": {
+      "type": "object",
+      "required": ["warehouse_id", "product_id", "movement_type", "quantity_delta", "quantity", "reserved", "available"],
+      "properties": {
+        "warehouse_id": { "type": "integer", "minimum": 1 },
+        "product_id": { "type": "integer", "minimum": 1 },
+        "movement_type": {
+          "description": "Nature du mouvement, reprise de inventory.stock_movements.",
+          "type": "string",
+          "enum": ["RESERVE", "RELEASE", "CONSUME", "RESTOCK", "ADJUST"]
+        },
+        "quantity_delta": {
+          "description": "Variation appliquée (négative pour une sortie).",
+          "type": "integer"
+        },
+        "quantity": { "description": "Quantité physique après le mouvement.", "type": "integer", "minimum": 0 },
+        "reserved": { "description": "Quantité réservée après le mouvement.", "type": "integer", "minimum": 0 },
+        "available": { "description": "quantity - reserved, après le mouvement.", "type": "integer", "minimum": 0 },
+        "order_id": {
+          "description": "Commande à l'origine du mouvement, si c'en est une.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false,
+  "examples": [
+    {
+      "event_id": "d9e3f4a5-6b78-4c90-9d1e-3f4a5b6c7d8e",
+      "event_type": "stock_changed",
+      "event_version": 1,
+      "occurred_at": "2026-12-07T10:14:32.602Z",
+      "producer": "stock-service",
+      "aggregate_type": "stock",
+      "aggregate_id": "3",
+      "payload": {
+        "warehouse_id": 3,
+        "product_id": 12,
+        "movement_type": "RESERVE",
+        "quantity_delta": -2,
+        "quantity": 140,
+        "reserved": 12,
+        "available": 128,
+        "order_id": 10001
+      }
+    }
+  ]
+}

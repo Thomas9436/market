@@ -1,0 +1,150 @@
+# =============================================================================
+# Traefik — configuration DYNAMIQUE : routage, middlewares, timeouts.
+# Rechargée à chaud (providers.file.watch) : modifier ce fichier ne redémarre
+# pas la gateway.
+#
+# Règle du projet : le 401 est décidé ICI (jeton absent, invalide ou expiré),
+# le 403 reste la responsabilité de chaque service (contrôle du rôle).
+# =============================================================================
+http:
+  middlewares:
+    # --- 401 : vérification du JWT auprès d'auth-service -------------------
+    # ForwardAuth appelle GET /v1/auth/verify, qui revérifie la signature RS256
+    # et renvoie X-Auth-Sub / X-Auth-Roles. Les services revérifient quand même
+    # le jeton (défense en profondeur) : ils sont joignables sur le réseau Docker.
+    auth-forward:
+      forwardAuth:
+        address: "http://auth-service:3000/v1/auth/verify"
+        authResponseHeaders:
+          - X-Auth-Sub
+          - X-Auth-Roles
+        # Les en-têtes X-Forwarded-* du client ne sont pas repris tels quels.
+        trustForwardHeader: false
+
+    # --- Limitation de débit ------------------------------------------------
+    rate-limit:
+      rateLimit:
+        average: 50
+        burst: 100
+        period: 1s
+
+    # La connexion est la porte d'entrée des attaques par force brute :
+    # bien plus strict que le reste (auth-service verrouille aussi le compte
+    # après 5 échecs, les deux se complètent).
+    rate-limit-login:
+      rateLimit:
+        average: 10
+        burst: 5
+        period: 1m
+
+    # --- En-têtes de sécurité ----------------------------------------------
+    secure-headers:
+      headers:
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: no-referrer
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+    # Chaînes prêtes à l'emploi : un routeur protégé = une seule ligne.
+    protege:
+      chain:
+        middlewares: [secure-headers, rate-limit, auth-forward]
+    publique:
+      chain:
+        middlewares: [secure-headers, rate-limit]
+
+  # Timeouts des appels gateway -> service : une dépendance muette ne doit pas
+  # retenir une connexion cliente indéfiniment.
+  serversTransports:
+    market:
+      forwardingTimeouts:
+        dialTimeout: 2s
+        responseHeaderTimeout: 20s
+        idleConnTimeout: 30s
+
+  services:
+    auth:
+      loadBalancer:
+        serversTransport: market
+        servers: [{ url: "http://auth-service:3000" }]
+    orders:
+      loadBalancer:
+        serversTransport: market
+        servers: [{ url: "http://orders-service:3000" }]
+    stock:
+      loadBalancer:
+        serversTransport: market
+        servers: [{ url: "http://stock-service:3000" }]
+    payment:
+      loadBalancer:
+        serversTransport: market
+        servers: [{ url: "http://payment-service:3000" }]
+    catalog:
+      loadBalancer:
+        serversTransport: market
+        servers: [{ url: "http://catalog-service:3000" }]
+
+  routers:
+    # --- Tableau de bord Traefik (entrée `admin`, 127.0.0.1 uniquement) -----
+    # Montre les routeurs, les middlewares et l'état des services : pratique
+    # pour expliquer la gateway au jury.
+    traefik-dashboard:
+      rule: "PathPrefix(`/dashboard`) || PathPrefix(`/api`)"
+      entryPoints: [admin]
+      service: api@internal
+
+    # --- Routes PUBLIQUES (aucun jeton possible : on vient en chercher un) --
+    # /v1/auth/verify n'est PAS exposé : il ne sert qu'à ForwardAuth, en interne.
+    auth-login:
+      rule: "Path(`/v1/auth/login`)"
+      entryPoints: [web]
+      middlewares: [secure-headers, rate-limit-login]
+      service: auth
+      priority: 100
+
+    auth-publique:
+      rule: "Path(`/v1/auth/refresh`) || Path(`/v1/auth/logout`) || Path(`/v1/auth/token`) || Path(`/.well-known/jwks.json`)"
+      entryPoints: [web]
+      middlewares: [publique]
+      service: auth
+      priority: 90
+
+    # --- Routes PROTÉGÉES : 401 ici, 403 dans le service -------------------
+    auth-admin:
+      rule: "Path(`/v1/me`) || PathPrefix(`/v1/admin/`)"
+      entryPoints: [web]
+      middlewares: [protege]
+      service: auth
+      priority: 80
+
+    orders:
+      rule: "PathPrefix(`/v1/orders`)"
+      entryPoints: [web]
+      middlewares: [protege]
+      service: orders
+
+    stock:
+      rule: "PathPrefix(`/v1/inventory`) || PathPrefix(`/v1/warehouses`)"
+      entryPoints: [web]
+      middlewares: [protege]
+      service: stock
+
+    payment:
+      rule: "PathPrefix(`/v1/payments`)"
+      entryPoints: [web]
+      middlewares: [protege]
+      service: payment
+
+    # --- Catalogue GraphQL --------------------------------------------------
+    # Pas de ForwardAuth ici, et c'est un choix assumé : en GraphQL les droits
+    # sont par CHAMP (directive @requireRoles du contrat), et le champ `health`
+    # est public. catalog-service renvoie lui-même de vrais 401 et 403, et
+    # journalise les refus. La gateway se limite donc à la limitation de débit.
+    catalog:
+      rule: "PathPrefix(`/graphql`)"
+      entryPoints: [web]
+      middlewares: [publique]
+      service: catalog

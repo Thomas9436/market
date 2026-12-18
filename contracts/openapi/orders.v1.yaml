@@ -1,0 +1,924 @@
+# Contrat de l'API Commandes (service orders-service, schéma PostgreSQL `orders`).
+#
+# Chargé par fastify-openapi-glue ; `x-required-roles` = source unique des droits.
+#
+# POST /v1/orders orchestre la saga : prix au Catalogue -> commande PENDING +
+# lignes + outbox dans une transaction -> réservation au Stock -> paiement, avec
+# release du stock si le paiement est refusé. Les transitions de statut sont
+# imposées par un trigger PostgreSQL (orders.status_transitions).
+openapi: 3.1.0
+
+info:
+  title: Market — API Commandes
+  version: 1.0.0
+  description: |
+    Création et consultation des commandes. Ce service ne connaît que son schéma
+    PostgreSQL `orders` (rôle `svc_orders`) ; il lit les prix, le stock et le
+    paiement **uniquement via les API** des autres services, avec un jeton
+    technique obtenu auprès d'`auth-service`.
+
+    **Le client n'envoie jamais de prix.** Il envoie des `productId` et des
+    quantités ; le prix vient du Catalogue et est figé dans la commande
+    (`unitPriceCents`, `productNameSnapshot`) — valeur juridique de la commande.
+
+    **Idempotence** : `POST /v1/orders` exige l'en-tête `Idempotency-Key`.
+    Même clé + même corps → la **même** réponse, et une seule commande, une seule
+    réservation. Même clé + corps différent → `409`.
+
+    **Résilience** : chaque appel sortant a un timeout, un retry (uniquement sur
+    les opérations idempotentes, avec backoff et jitter), un circuit breaker et un
+    bulkhead. Circuit ouvert → **503 immédiat** (fail fast), sans attendre.
+
+    Montants **en centimes** (entiers), dates en ISO 8601 avec fuseau.
+  contact:
+    name: Équipe Market
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: http://localhost:8080
+    description: Via la gateway Traefik (chemin normal, jeton vérifié à l'entrée)
+  - url: http://orders-service:3000
+    description: Appel direct entre conteneurs (réseau Docker interne)
+
+tags:
+  - name: Commandes
+    description: Création (saga) et consultation
+  - name: Exploitation
+    description: Sondes de santé (publiques)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/orders:
+    post:
+      operationId: createOrder
+      summary: Crée une commande (démarre la saga)
+      description: |
+        Déroulé complet, dans cet ordre :
+
+        1. **Idempotence** (draft-ietf-httpapi-idempotency-key-header) : en-tête absent
+           → `400` ; clé déjà connue avec le **même** corps → la réponse d'origine est
+           rejouée (`200`) ; **corps différent** → `422` ; requête **encore en cours**
+           → `409` + `Retry-After`.
+        2. **Prix** : `CatalogClient` renvoie prix et nom de chaque produit.
+           Produit inconnu ou archivé → `422`.
+        3. **Écriture** : commande `PENDING` + lignes + un événement
+           `order_created` dans `orders.outbox`, **dans une seule transaction**
+           (pas d'événement publié pour une commande annulée par un ROLLBACK).
+        4. **Stock** : `POST /v1/inventory/reservations`.
+           Stock insuffisant → la commande est annulée (`CANCELLED`) et la réponse
+           est `409`.
+        5. **Paiement** : `POST /v1/payments`.
+           - autorisé → `PAID`, réponse `201` ;
+           - **refusé** → le stock est **rendu** (`release`), statut
+             `PAYMENT_FAILED`, réponse **`201`** avec ce statut et
+             `failureReason`. Un refus de paiement est un résultat métier, pas une
+             erreur HTTP : la commande existe et son historique est consultable.
+
+        Si le Stock ou le Paiement est injoignable (circuit ouvert) → `503`, et la
+        compensation déjà engagée est menée à son terme.
+      tags: [Commandes]
+      x-required-roles: [admin, service_account]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+            examples:
+              commandeSimple:
+                summary: Deux lignes, livraison en Île-de-France
+                value:
+                  customerRef: CUS-0000123
+                  channel: WEB
+                  shippingCity: Paris
+                  shippingRegion: Île-de-France
+                  items:
+                    - productId: 42
+                      quantity: 2
+                    - productId: 108
+                      quantity: 1
+              commandeQuiSeraRefusee:
+                summary: Panier au-dessus de 200 € — paiement refusé, stock rendu
+                value:
+                  customerRef: CUS-0000123
+                  channel: WEB
+                  shippingCity: Lyon
+                  shippingRegion: Auvergne-Rhône-Alpes
+                  items:
+                    - productId: 7
+                      quantity: 5
+      responses:
+        "201":
+          description: |
+            Commande créée. **Lire `status`** : `PAID` (payée) ou `PAYMENT_FAILED`
+            (paiement refusé, stock déjà rendu). Les deux sont des fins normales de
+            la saga.
+          headers:
+            Location:
+              description: URL de la commande créée
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+              examples:
+                payee:
+                  summary: Saga complète réussie
+                  value:
+                    orderId: 10042
+                    orderRef: ORD-00010042
+                    customerRef: CUS-0000123
+                    status: PAID
+                    channel: WEB
+                    itemCount: 3
+                    totalCents: 4990
+                    currency: EUR
+                    shippingCity: Paris
+                    shippingRegion: Île-de-France
+                    failureReason: null
+                    paymentId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                    createdAt: "2026-11-13T09:12:04.182+01:00"
+                    updatedAt: "2026-11-13T09:12:05.004+01:00"
+                    items:
+                      - lineNo: 1
+                        productId: 42
+                        productNameSnapshot: Casque audio sans fil Aurora
+                        warehouseId: 1
+                        quantity: 2
+                        unitPriceCents: 1995
+                        lineTotalCents: 3990
+                      - lineNo: 2
+                        productId: 108
+                        productNameSnapshot: Câble USB-C tressé 2 m
+                        warehouseId: 1
+                        quantity: 1
+                        unitPriceCents: 1000
+                        lineTotalCents: 1000
+                paiementRefuse:
+                  summary: Paiement refusé — compensation effectuée
+                  value:
+                    orderId: 10043
+                    orderRef: ORD-00010043
+                    customerRef: CUS-0000123
+                    status: PAYMENT_FAILED
+                    channel: WEB
+                    itemCount: 5
+                    totalCents: 25000
+                    currency: EUR
+                    shippingCity: Lyon
+                    shippingRegion: Auvergne-Rhône-Alpes
+                    failureReason: amount_above_limit
+                    paymentId: 9b2ff2a1-4c7e-4b2a-9f44-2d7a1c0e5b31
+                    createdAt: "2026-11-13T09:13:09.771+01:00"
+                    updatedAt: "2026-11-13T09:13:10.902+01:00"
+                    items:
+                      - lineNo: 1
+                        productId: 7
+                        productNameSnapshot: Enceinte connectée Nova
+                        warehouseId: 4
+                        quantity: 5
+                        unitPriceCents: 5000
+                        lineTotalCents: 25000
+        "200":
+          description: |
+            Même `Idempotency-Key` et même corps : la commande déjà créée est
+            renvoyée telle quelle. Aucune nouvelle commande, aucune nouvelle
+            réservation, aucun nouveau paiement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Client (`customerRef`) inconnu
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: |
+            Conflit d'état, différencié par `type` :
+            - `request-in-progress` : **même clé, requête encore en cours** — attendre et
+              rejouer la requête à l'identique (`Retry-After`) ;
+            - `insufficient-stock` : stock insuffisant, commande annulée, rien réservé.
+          headers:
+            Retry-After:
+              description: Secondes à attendre avant de rejouer (cas `request-in-progress`)
+              required: false
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                stockInsuffisant:
+                  value:
+                    type: https://market.local/problems/insufficient-stock
+                    title: Stock insuffisant
+                    status: 409
+                    detail: "42 : 2 demandé(s), 1 disponible. Commande annulée, aucun stock réservé."
+                    instance: /v1/orders
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                requeteEnCours:
+                  value:
+                    type: https://market.local/problems/request-in-progress
+                    title: Requête déjà en cours
+                    status: 409
+                    detail: "Une requête portant cette Idempotency-Key est en cours de traitement."
+                    instance: /v1/orders
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "422":
+          description: |
+            Requête syntaxiquement valide mais intraitable, différenciée par `type` :
+            - `product-unavailable` : produit inconnu ou archivé ;
+            - `idempotency-key-reuse` : **même `Idempotency-Key` avec un corps différent**
+              (draft-ietf-httpapi-idempotency-key-header) — rien n'est créé.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                produitArchive:
+                  value:
+                    type: https://market.local/problems/product-unavailable
+                    title: Produit indisponible
+                    status: 422
+                    detail: "999 est archivé : il ne peut plus être commandé."
+                    instance: /v1/orders
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                cleReutilisee:
+                  value:
+                    type: https://market.local/problems/idempotency-key-reuse
+                    title: Clé d'idempotence réutilisée
+                    status: 422
+                    detail: "Cette Idempotency-Key a déjà servi pour un corps différent."
+                    instance: /v1/orders
+                    traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+    get:
+      operationId: listOrders
+      summary: Liste les commandes (pagination et filtres)
+      description: |
+        Lit la vue `orders.v_recent_orders`, qui **abrège déjà le nom du client**
+        (`Léa M.`) : minimisation des données personnelles, l'écran n'a pas besoin
+        du nom complet ni de l'email.
+
+        Les filtres `from` / `to` portent sur `createdAt`, clé de partitionnement :
+        une requête « aujourd'hui » ne lit qu'une partition mensuelle.
+      tags: [Commandes]
+      x-required-roles: [admin, analyst, logistics, service_account]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - name: customerRef
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/CustomerRef"
+        - name: customerEmail
+          in: query
+          description: |
+            Commandes d'un client désigné par son **courriel**, résolu dans
+            `orders.customers` (source unique de l'identité client, ADR-015).
+            C'est ce que la boutique utilise pour l'écran « mes commandes » :
+            elle connaît le courriel de la personne connectée, pas sa
+            référence `CUS-`. Un courriel inconnu renvoie une liste vide, pas
+            une erreur : il n'y a rien à révéler sur l'existence d'un client.
+            Ignoré si `customerRef` est fourni.
+          required: false
+          schema: { type: string, format: email, maxLength: 160 }
+        - name: from
+          in: query
+          description: Commandes créées à partir de cet instant (inclus)
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Commandes créées avant cet instant (exclu)
+          required: false
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Commandes correspondantes, les plus récentes d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrderSummary"
+                  total:
+                    type: integer
+                    minimum: 0
+                    description: Nombre total de commandes correspondant aux filtres
+                  limit: { type: integer }
+                  offset: { type: integer }
+              examples:
+                uneLigne:
+                  value:
+                    items:
+                      - orderId: 10042
+                        orderRef: ORD-00010042
+                        customerRef: CUS-0000123
+                        customerDisplay: Léa M.
+                        status: PAID
+                        channel: WEB
+                        itemCount: 3
+                        totalCents: 4990
+                        shippingRegion: Île-de-France
+                        createdAt: "2026-11-13T09:12:04.182+01:00"
+                    total: 1
+                    limit: 20
+                    offset: 0
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/orders/{orderRef}:
+    parameters:
+      - $ref: "#/components/parameters/OrderRef"
+    get:
+      operationId: getOrder
+      summary: Détail d'une commande, avec ses lignes et l'historique des statuts
+      description: |
+        L'historique (`orders.order_status_history`) est rempli **par le trigger**
+        à chaque changement de statut : il retrace la saga pas à pas
+        (`PENDING → STOCK_RESERVED → PAID`, ou la compensation
+        `STOCK_RESERVED → PAYMENT_FAILED`).
+
+        La commande est désignée par sa **référence** (`ORD-00010042`), pas par son
+        identifiant interne : c'est ce que voient l'écran et le client.
+      tags: [Commandes]
+      x-required-roles: [admin, analyst, logistics, service_account]
+      responses:
+        "200":
+          description: La commande
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetail"
+              examples:
+                avecHistorique:
+                  value:
+                    orderId: 10043
+                    orderRef: ORD-00010043
+                    customerRef: CUS-0000123
+                    status: PAYMENT_FAILED
+                    channel: WEB
+                    itemCount: 5
+                    totalCents: 25000
+                    currency: EUR
+                    shippingCity: Lyon
+                    shippingRegion: Auvergne-Rhône-Alpes
+                    failureReason: amount_above_limit
+                    paymentId: 9b2ff2a1-4c7e-4b2a-9f44-2d7a1c0e5b31
+                    createdAt: "2026-11-13T09:13:09.771+01:00"
+                    updatedAt: "2026-11-13T09:13:10.902+01:00"
+                    items:
+                      - lineNo: 1
+                        productId: 7
+                        productNameSnapshot: Enceinte connectée Nova
+                        warehouseId: 4
+                        quantity: 5
+                        unitPriceCents: 5000
+                        lineTotalCents: 25000
+                    statusHistory:
+                      - fromStatus: null
+                        toStatus: PENDING
+                        reason: null
+                        changedAt: "2026-11-13T09:13:09.771+01:00"
+                      - fromStatus: PENDING
+                        toStatus: STOCK_RESERVED
+                        reason: null
+                        changedAt: "2026-11-13T09:13:10.230+01:00"
+                      - fromStatus: STOCK_RESERVED
+                        toStatus: PAYMENT_FAILED
+                        reason: amount_above_limit
+                        changedAt: "2026-11-13T09:13:10.902+01:00"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /health:
+    get:
+      operationId: getHealth
+      summary: Le service est-il vivant ?
+      description: |
+        Ne touche pas la base. Utilisé par le `HEALTHCHECK` du conteneur et par
+        `depends_on: condition: service_healthy` dans docker-compose.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Service vivant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      operationId: getReady
+      summary: Le service peut-il servir du trafic ?
+      description: |
+        Vérifie PostgreSQL. L'état des **circuits** (stock, paiement, catalogue, auth)
+        est renvoyé à titre d'information : un circuit ouvert ne rend pas le service
+        « non prêt », il continue de répondre avec un 503 ciblé.
+      tags: [Exploitation]
+      x-required-roles: []
+      security: []
+      responses:
+        "200":
+          description: Prêt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Base injoignable — ne pas envoyer de trafic
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT **RS256** émis par `auth-service`, validé via sa JWKS. Claims utilisés :
+        `sub`, `roles`, `exp`. Les appels venant du dashboard portent le jeton de
+        l'utilisateur ; les appels entre services portent un jeton technique
+        (`service_account`).
+
+  parameters:
+    OrderRef:
+      name: orderRef
+      in: path
+      required: true
+      description: Référence publique de la commande (colonne générée par PostgreSQL)
+      schema:
+        $ref: "#/components/schemas/OrderRef"
+      example: ORD-00010042
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      # Volontairement `required: false` dans le SCHÉMA, alors que l'en-tête est
+      # **obligatoire** côté service. Deux raisons :
+      #   * les en-têtes HTTP arrivent en minuscules, donc une propriété requise
+      #     nommée `Idempotency-Key` ne serait jamais trouvée par le validateur ;
+      #   * le code attendu pour un en-tête manquant est 400 avec un type
+      #     d'erreur explicite, que le service renvoie lui-même.
+      required: false
+      description: |
+        Clé unique de la tentative, choisie par l'appelant (UUID conseillé).
+        Stockée avec le hash du corps dans `orders.idempotency_keys`.
+
+        Comportement conforme à **draft-ietf-httpapi-idempotency-key-header** :
+
+        | Situation | Code |
+        |---|---|
+        | En-tête absent ou mal formé | **400** |
+        | Même clé, **même** corps, traitement terminé | **200** (réponse d'origine rejouée) |
+        | Même clé, **corps différent** | **422** |
+        | Même clé, requête **encore en cours** | **409** + `Retry-After` |
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+      example: 3c9f1b7e-5a21-4d88-9f0e-7b6a5c4d3e2f
+
+  schemas:
+    OrderRef:
+      type: string
+      pattern: "^ORD-[0-9]{8}$"
+      examples: [ORD-00010042]
+
+    CustomerRef:
+      type: string
+      pattern: "^CUS-[0-9]{7}$"
+      examples: [CUS-0000123]
+
+    ProductId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      examples: [42]
+
+    OrderStatus:
+      type: string
+      enum:
+        - PENDING
+        - STOCK_RESERVED
+        - PAID
+        - PAYMENT_FAILED
+        - IN_PREPARATION
+        - SHIPPED
+        - DELIVERED
+        - CANCELLED
+      description: |
+        Étapes de la saga puis de la logistique. Les transitions autorisées sont
+        imposées par la table `orders.status_transitions` et un trigger : par
+        exemple `DELIVERED` ne peut jamais revenir à `PENDING`.
+
+    SalesChannel:
+      type: string
+      enum: [WEB, MOBILE_APP, MARKETPLACE]
+
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      anyOf:
+        - required: [customerRef]
+        - required: [customerEmail]
+      description: |
+        **Aucun prix n'est accepté ici** : les prix viennent du Catalogue. Envoyer
+        un champ inconnu (`unitPriceCents`, `totalCents`…) fait échouer la
+        validation en `400` (`additionalProperties: false`).
+
+        Le client de la commande est désigné de **l'une des deux façons** :
+
+        - `customerRef` — la référence existe déjà (`CUS-0000001`). C'est la voie
+          des appels techniques : reprise de données, démonstration en `curl`,
+          batch.
+        - `customerEmail` (+ `customerName`) — **la voie de la boutique**. Le
+          client est la personne connectée, et `orders-service` retrouve sa ligne
+          dans `orders.customers` par son courriel, ou la crée au premier achat.
+          Le visiteur n'a donc **aucune référence à saisir** : c'est le serveur
+          qui sait qui commande ([ADR-015](../../docs/adr/ADR-015-client-de-la-commande-identifie-par-la-session.md)).
+
+        Les deux ensemble : `customerRef` l'emporte, le courriel est ignoré.
+      properties:
+        customerRef:
+          $ref: "#/components/schemas/CustomerRef"
+        customerEmail:
+          type: string
+          format: email
+          maxLength: 160
+          description: |
+            Courriel de la personne connectée, transmis par le BFF de la boutique.
+            Jamais saisi dans un formulaire public, jamais journalisé, et **jamais
+            publié dans un événement Kafka** : les messages ne portent que
+            `customer_ref`.
+        customerName:
+          type: string
+          maxLength: 100
+          description: |
+            Nom complet, utilisé seulement à la **création** d'une ligne client
+            (premier achat). Ignoré si le client existe déjà.
+        channel:
+          $ref: "#/components/schemas/SalesChannel"
+        shippingCity:
+          type: string
+          maxLength: 80
+        shippingRegion:
+          type: string
+          maxLength: 60
+          description: |
+            Sert aussi à choisir l'entrepôt : le Stock essaie d'abord les entrepôts
+            de cette région (`preferredRegion`).
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: |
+            Au plus 50 lignes, et **au plus 50 articles au total** (somme des
+            quantités) : c'est la contrainte `CHECK (item_count BETWEEN 1 AND 50)`
+            de `orders.orders`. Un panier plus gros est refusé en `400`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, quantity]
+            properties:
+              productId:
+                $ref: "#/components/schemas/ProductId"
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 50
+
+    OrderItem:
+      type: object
+      additionalProperties: false
+      required: [lineNo, productId, productNameSnapshot, quantity, unitPriceCents, lineTotalCents]
+      properties:
+        lineNo: { type: integer, minimum: 1 }
+        productId: { $ref: "#/components/schemas/ProductId" }
+        productNameSnapshot:
+          type: string
+          maxLength: 120
+          description: Nom figé au moment de l'achat (le nom courant se lit via le Catalogue)
+        warehouseId:
+          type: [integer, "null"]
+          description: Entrepôt qui a réservé la ligne (lien logique)
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        unitPriceCents:
+          type: integer
+          minimum: 1
+          description: Prix unitaire figé, en centimes
+        lineTotalCents:
+          type: integer
+          minimum: 1
+          description: "`quantity × unitPriceCents` (calculé par PostgreSQL)"
+          readOnly: true
+
+    OrderSummary:
+      type: object
+      additionalProperties: false
+      required: [orderId, orderRef, customerRef, status, channel, itemCount, totalCents, createdAt]
+      description: Ligne de l'écran « Commandes » (vue `orders.v_recent_orders`)
+      properties:
+        orderId: { type: integer, format: int64 }
+        orderRef: { $ref: "#/components/schemas/OrderRef" }
+        customerRef: { $ref: "#/components/schemas/CustomerRef" }
+        customerDisplay:
+          type: string
+          description: Nom abrégé (`Léa M.`) — minimisation des données personnelles
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        channel: { $ref: "#/components/schemas/SalesChannel" }
+        itemCount:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: >-
+            Nombre de **lignes** de la commande (pas la somme des quantités) :
+            même grandeur que `orders.orders.item_count` et que la vue
+            `v_recent_orders`, vérifiée par l'invariant 2 de `verify.sql`.
+        totalCents: { type: integer, minimum: 0 }
+        shippingRegion: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+
+    Order:
+      type: object
+      additionalProperties: false
+      required:
+        [orderId, orderRef, customerRef, status, channel, itemCount, totalCents, currency, createdAt, updatedAt, items]
+      properties:
+        orderId: { type: integer, format: int64 }
+        orderRef: { $ref: "#/components/schemas/OrderRef" }
+        customerRef: { $ref: "#/components/schemas/CustomerRef" }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        channel: { $ref: "#/components/schemas/SalesChannel" }
+        itemCount:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: >-
+            Nombre de **lignes** de la commande (pas la somme des quantités) :
+            même grandeur que `orders.orders.item_count` et que la vue
+            `v_recent_orders`, vérifiée par l'invariant 2 de `verify.sql`.
+        totalCents:
+          type: integer
+          minimum: 0
+          description: Somme des lignes (invariant vérifié par `data/postgres/tests/verify.sql`)
+        currency: { type: string, enum: [EUR] }
+        shippingCity: { type: [string, "null"] }
+        shippingRegion: { type: [string, "null"] }
+        failureReason:
+          type: [string, "null"]
+          maxLength: 60
+          description: |
+            Renseignée si et seulement si `status` vaut `PAYMENT_FAILED` ou
+            `CANCELLED` (contrainte `CHECK` en base).
+        paymentId:
+          type: [string, "null"]
+          format: uuid
+          description: Paiement associé (lien logique vers `payments.payments`)
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OrderItem"
+
+    OrderDetail:
+      type: object
+      additionalProperties: false
+      description: |
+        Même contenu que `Order`, plus l'historique des statuts. Écrit à plat
+        volontairement : un `allOf` avec `additionalProperties: false` dans chaque
+        branche se contredit (chaque sous-schéma validerait seul et rejetterait les
+        propriétés de l'autre), et la validation des réponses échouerait.
+      required:
+        [orderId, orderRef, customerRef, status, channel, itemCount, totalCents, currency, createdAt, updatedAt, items, statusHistory]
+      properties:
+        orderId: { type: integer, format: int64 }
+        orderRef: { $ref: "#/components/schemas/OrderRef" }
+        customerRef: { $ref: "#/components/schemas/CustomerRef" }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        channel: { $ref: "#/components/schemas/SalesChannel" }
+        itemCount:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: >-
+            Nombre de **lignes** de la commande (pas la somme des quantités) :
+            même grandeur que `orders.orders.item_count` et que la vue
+            `v_recent_orders`, vérifiée par l'invariant 2 de `verify.sql`.
+        totalCents: { type: integer, minimum: 0 }
+        currency: { type: string, enum: [EUR] }
+        shippingCity: { type: [string, "null"] }
+        shippingRegion: { type: [string, "null"] }
+        failureReason: { type: [string, "null"], maxLength: 60 }
+        paymentId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OrderItem"
+        statusHistory:
+          type: array
+          description: |
+            Toutes les transitions, écrites **par le trigger PostgreSQL**
+            `orders.enforce_status_transition` : c'est la trace de la saga.
+          items:
+            type: object
+            additionalProperties: false
+            required: [toStatus, changedAt]
+            properties:
+              fromStatus:
+                oneOf:
+                  - $ref: "#/components/schemas/OrderStatus"
+                  - type: "null"
+              toStatus: { $ref: "#/components/schemas/OrderStatus" }
+              reason: { type: [string, "null"], maxLength: 120 }
+              changedAt: { type: string, format: date-time }
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string, examples: [orders-service] }
+        version: { type: string, examples: ["1.0.0"] }
+        uptimeS: { type: integer, minimum: 0 }
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready] }
+        checks:
+          type: object
+          additionalProperties: false
+          required: [postgres]
+          properties:
+            postgres:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [up] }
+                latencyMs: { type: integer, minimum: 0 }
+                poolIdle: { type: integer, minimum: 0 }
+            circuits:
+              type: object
+              description: État des circuits breakers (information, pas un échec)
+              additionalProperties:
+                type: string
+                enum: [closed, open, halfOpen]
+              examples:
+                - stock: closed
+                  payment: open
+                  catalog: closed
+                  auth: closed
+
+    Problem:
+      type: object
+      description: Erreur au format **RFC 9457** (`application/problem+json`).
+      additionalProperties: true
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+  responses:
+    BadRequest:
+      description: Requête invalide (validation du contrat)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            cleIdempotenceAbsente:
+              summary: En-tête Idempotency-Key absent (obligatoire sur POST /v1/orders)
+              value:
+                type: https://market.local/problems/idempotency-key-missing
+                title: En-tête Idempotency-Key requis
+                status: 400
+                detail: "POST /v1/orders exige l'en-tête Idempotency-Key."
+                instance: /v1/orders
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+            prixEnvoyeParLeClient:
+              summary: Champ interdit — le prix ne vient jamais du client
+              value:
+                type: https://market.local/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Le corps de la requête ne respecte pas le contrat.
+                instance: /v1/orders
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                errors:
+                  - field: items.0.unitPriceCents
+                    message: champ inconnu
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré (journalisé dans `ops.app_logs`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: |
+        Rôle insuffisant au regard de `x-required-roles` (journalisé).
+        Exemple : un `analyst` qui tente `POST /v1/orders`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            analysteQuiCommande:
+              value:
+                type: https://market.local/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: "Rôle requis : admin ou service_account."
+                instance: /v1/orders
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    NotFound:
+      description: Commande inconnue
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: |
+        Un service dont dépend la saga est injoignable, ou son **circuit breaker est
+        ouvert** : on répond immédiatement sans attendre (fail fast). Le message
+        indique de quelle dépendance il s'agit.
+      headers:
+        Retry-After:
+          description: Secondes à attendre avant un nouvel essai
+          required: false
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            circuitOuvert:
+              value:
+                type: https://market.local/problems/dependency-unavailable
+                title: Service indisponible
+                status: 503
+                detail: "Circuit ouvert vers stock-service : réservation impossible pour le moment."
+                instance: /v1/orders
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                dependency: stock-service
+                circuitState: open

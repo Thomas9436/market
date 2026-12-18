@@ -1,0 +1,493 @@
+{
+  "_commentaire": [
+    "Partie ÉCRITE À LA MAIN du catalogue de données : ce qu'une machine ne peut pas deviner",
+    "— ce que contient le jeu, d'où il vient, qui en répond. La partie MESURÉE (version Delta,",
+    "date du dernier commit, nombre de lignes, colonnes) est ajoutée à l'exécution par",
+    "data/batch/spark/data_catalog.py, qui lit les tables elles-mêmes. Ajouter un jeu de données",
+    "au Lakehouse = ajouter une entrée ici, sinon le job signale le jeu comme NON CATALOGUÉ."
+  ],
+  "jeux": [
+    {
+      "chemin": "raw/order-events",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Événements du topic Kafka market.orders.events (order_created, order_paid, order_cancelled, payment_refused), tels que reçus, doublons compris.",
+      "source": "Kafka market.orders.events (relais de l'outbox d'orders-service)",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_kafka_to_raw.py",
+      "donnees_personnelles": "non — `customer_ref` est un code opaque, jamais l'email du client"
+    },
+    {
+      "chemin": "raw/postgres/customers",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de orders.customers. Contient le courriel en clair : zone raw, accès réservé à l'équipe Lakehouse.",
+      "source": "PostgreSQL orders.customers (JDBC, rôle svc_batch)",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "oui — courriel en clair, remplacé par email_code dès staging"
+    },
+    {
+      "chemin": "raw/postgres/order_items",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de orders.order_items, chargée en incrémental sur updated_at.",
+      "source": "PostgreSQL orders.order_items (JDBC, rôle svc_batch)",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "raw/postgres/orders",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de orders.orders : en-têtes de commande identifiés par (order_id, created_at).",
+      "source": "PostgreSQL orders.orders (JDBC, rôle svc_batch)",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "oui — adresse de livraison"
+    },
+    {
+      "chemin": "raw/postgres/payments",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de payments.payments : montants, états et dates de traitement.",
+      "source": "PostgreSQL payments.payments (JDBC, rôle svc_batch)",
+      "responsable": "Paiements",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "oui — quatre derniers chiffres de la carte"
+    },
+    {
+      "chemin": "raw/postgres/stock",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de inventory.stock : quantités physiques, réservées et disponibles par produit et entrepôt.",
+      "source": "PostgreSQL inventory.stock (JDBC, rôle svc_batch)",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "raw/postgres/warehouses",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Copie fidèle de inventory.warehouses : identité, capacité et seuil d'alerte de chaque entrepôt.",
+      "source": "PostgreSQL inventory.warehouses (JDBC, rôle svc_batch)",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/postgres_to_raw.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "raw/stock-events",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Messages stock_changed du topic Kafka market.stock.events, tels que reçus, doublons compris.",
+      "source": "Kafka market.stock.events (relais de l'outbox de stock-service)",
+      "responsable": "Stock et logistique",
+      "job": "data/streaming/spark-jobs/stock_kafka_to_raw.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/orders-live",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Registre dédoublonné des commandes créées vues par le flux (une ligne par order_id) : socle rejouable du relevé horaire.",
+      "source": "raw/order-events",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_stream_overview.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/orders-paid-live",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Registre dédoublonné des commandes payées vues par le flux (une ligne par order_id, événement order_paid) : part « flux » des chiffres du jour.",
+      "source": "raw/order-events",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_stream_overview.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/postgres/customers",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Clients contrôlés et dédoublonnés. Le courriel a disparu : seule reste email_code (SHA-256 salé).",
+      "source": "raw/postgres/customers",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/customers_raw_to_staging.py",
+      "donnees_personnelles": "pseudonymisées — plus aucun courriel en clair à partir d'ici"
+    },
+    {
+      "chemin": "staging/postgres/order_items",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Lignes de commande dédoublonnées et contrôlées.",
+      "source": "raw/postgres/order_items",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/postgres/orders",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Commandes dédoublonnées et contrôlées, avant validation.",
+      "source": "raw/postgres/orders",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/orders_lakehouse.py",
+      "donnees_personnelles": "oui — adresse de livraison"
+    },
+    {
+      "chemin": "staging/postgres/payments",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Paiements dédoublonnés et contrôlés.",
+      "source": "raw/postgres/payments",
+      "responsable": "Paiements",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "oui — quatre derniers chiffres de la carte"
+    },
+    {
+      "chemin": "staging/postgres/stock",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Stock dédoublonné, avant contrôles qualité bloquants.",
+      "source": "raw/postgres/stock",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/postgres/warehouses",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Entrepôts dédoublonnés, avant contrôles qualité bloquants.",
+      "source": "raw/postgres/warehouses",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "staging/stock-live",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Dernier mouvement connu de chaque couple produit/entrepôt, tenu à jour par le flux (watermark occurred_at, dédup event_id).",
+      "source": "raw/stock-events",
+      "responsable": "Stock et logistique",
+      "job": "data/streaming/spark-jobs/stock_stream_current.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/postgres/customers",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Clients validés et conformés, courriel pseudonymisé.",
+      "source": "staging/postgres/customers",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/customers_staging_to_curated.py",
+      "donnees_personnelles": "pseudonymisées"
+    },
+    {
+      "chemin": "curated/postgres/order_items",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Lignes de commande validées : produit, quantité, prix unitaire en centimes, entrepôt.",
+      "source": "staging/postgres/order_items",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/postgres/orders",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Commandes validées, prêtes pour l'analyse des ventes.",
+      "source": "staging/postgres/orders",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/orders_lakehouse.py",
+      "donnees_personnelles": "oui — adresse de livraison"
+    },
+    {
+      "chemin": "curated/postgres/payments",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Paiements validés, rattachés à une commande existante.",
+      "source": "staging/postgres/payments",
+      "responsable": "Paiements",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "oui — quatre derniers chiffres de la carte"
+    },
+    {
+      "chemin": "curated/postgres/stock",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Stock validé : aucune clé en double, aucune quantité négative, reserved <= quantity. Table de référence de la photo batch.",
+      "source": "staging/postgres/stock",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/postgres/warehouses",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Entrepôts validés : capacité renseignée et strictement positive.",
+      "source": "staging/postgres/warehouses",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/customers_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Clients écartés par les contrôles (courriel invalide, identifiant manquant).",
+      "source": "staging/postgres/customers",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/customers_staging_to_curated.py",
+      "donnees_personnelles": "pseudonymisées"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/order_items_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Lignes de commande écartées par les contrôles, avec error_reason.",
+      "source": "staging/postgres/order_items",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/orders_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Commandes écartées par les contrôles, avec error_reason.",
+      "source": "staging/postgres/orders",
+      "responsable": "Commandes",
+      "job": "data/batch/spark/orders_lakehouse.py",
+      "donnees_personnelles": "oui — adresse de livraison"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/payments_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Paiements écartés par les contrôles, avec error_reason.",
+      "source": "staging/postgres/payments",
+      "responsable": "Paiements",
+      "job": "data/batch/spark/order_items_payments_lakehouse.py",
+      "donnees_personnelles": "oui — quatre derniers chiffres de la carte"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/stock_duplicate_keys",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Lignes de stock partageant une même clé (product_id, warehouse_id).",
+      "source": "staging/postgres/stock",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/stock_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Lignes de stock écartées par les contrôles (quantité nulle ou négative, reserved > quantity), avec error_reason.",
+      "source": "staging/postgres/stock",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "curated/quarantine/postgres/warehouses_invalid",
+      "zone": "curated",
+      "format": "delta",
+      "description": "Entrepôts écartés : capacité absente ou nulle.",
+      "source": "staging/postgres/warehouses",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/inventory-current",
+      "zone": "consumption",
+      "format": "parquet",
+      "description": "Taux de remplissage courant de chaque entrepôt, photo batch complétée par le flux. Lu par GET /v1/dashboard/logistics. Publié en Parquet (pas en Delta) : l'API lit un instantané, pas un historique.",
+      "source": "curated/postgres/stock et staging/stock-live",
+      "responsable": "Stock et logistique",
+      "job": "data/streaming/spark-jobs/stock_stream_current.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/overview/orders-hourly",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Commandes, chiffre d'affaires, unités et panier moyen par heure UTC, recalculés depuis le registre du flux.",
+      "source": "staging/orders-live",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_stream_overview.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/postgres/gross-sales-by-product-warehouse",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Ventes brutes par date, produit et entrepôt.",
+      "source": "consumption/postgres/gross-sales-lines",
+      "responsable": "Analyse des ventes",
+      "job": "data/batch/spark/gross_sales_consumption.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/postgres/gross-sales-daily",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Ventes brutes par date de paiement (Europe/Paris) : montant en centimes, commandes distinctes, unités.",
+      "source": "consumption/postgres/gross-sales-lines",
+      "responsable": "Analyse des ventes",
+      "job": "data/batch/spark/gross_sales_consumption.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/postgres/gross-sales-lines",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Lignes de vente éligibles (commande payée), pour filtrer et recompter les commandes distinctes.",
+      "source": "curated commandes, lignes et paiements",
+      "responsable": "Analyse des ventes",
+      "job": "data/batch/spark/gross_sales_consumption.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/postgres/gross-sales-reconciliation",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Commandes éligibles présentant un écart de montant ou un problème d'attribution de paiement.",
+      "source": "consumption/postgres/gross-sales-lines",
+      "responsable": "Analyse des ventes et paiements",
+      "job": "data/batch/spark/gross_sales_consumption.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/postgres/warehouse-fill",
+      "zone": "consumption",
+      "format": "delta",
+      "description": "Une ligne par entrepôt actif : unités en stock, capacité, taux de remplissage, statut de saturation.",
+      "source": "curated/postgres/stock et curated/postgres/warehouses",
+      "responsable": "Stock et logistique",
+      "job": "data/batch/spark/stock_lakehouse.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "raw/click-events",
+      "zone": "raw",
+      "format": "delta",
+      "description": "Clics du topic Kafka market.shop.clicks (parcours des visiteurs : pages vues, fiches produit, ajouts au panier, passages en caisse), tels que reçus, doublons compris.",
+      "source": "Kafka market.shop.clicks (BFF de ui/shop et data/streaming/event-producer)",
+      "responsable": "Boutique",
+      "job": "data/streaming/spark-jobs/clicks_kafka_to_raw.py",
+      "donnees_personnelles": "non — session_id est un code aléatoire, sans lien avec un compte ; le contrat interdit IP, agent utilisateur et email"
+    },
+    {
+      "chemin": "staging/shop-sessions",
+      "zone": "staging",
+      "format": "delta",
+      "description": "Une ligne par session de visite CLOSE (fenêtre de session de 20 min) : clics, produits mis au panier, unités, passage en caisse. Socle rejouable des deux cas d'usage temps réel.",
+      "source": "raw/click-events",
+      "responsable": "Boutique",
+      "job": "data/streaming/spark-jobs/shop_stream_usecases.py",
+      "donnees_personnelles": "non — session_id uniquement"
+    }
+  ],
+  "objets_json": [
+    {
+      "chemin": "consumption/overview/summary.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Chiffres du jour servis par GET /v1/dashboard/summary. Porte sa propre date de publication (generated_at).",
+      "source": "gross-sales-daily, curated stock, warehouse-fill",
+      "responsable": "Analyse des ventes, stock et logistique",
+      "job": "data/batch/spark/overview_summary.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/overview/stock-alerts.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Alertes OUT_OF_STOCK, NEAR_STOCKOUT et WAREHOUSE_SATURATED servies par GET /v1/dashboard/alerts.",
+      "source": "staging/stock-live et curated/postgres/stock",
+      "responsable": "Stock et logistique",
+      "job": "data/streaming/spark-jobs/stock_stream_current.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/overview/orders-hourly.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Relevé horaire des commandes servi par GET /v1/dashboard/overview/orders (heure UTC, nombre de commandes).",
+      "source": "consumption/overview/orders-hourly (recalculé depuis staging/orders-live)",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_stream_overview.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/overview/orders-daily-live.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Chiffres du jour en temps réel (commandes payées, CA, panier moyen, unités) servis en priorité par GET /v1/dashboard/summary, rapprochés de PostgreSQL jour par jour.",
+      "source": "consumption/postgres/gross-sales-lines ∪ staging/orders-paid-live",
+      "responsable": "Commandes",
+      "job": "data/streaming/spark-jobs/orders_stream_overview.py",
+      "donnees_personnelles": "non"
+    },
+    {
+      "chemin": "consumption/overview/shop-activity.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Panier abandonné, pic de fraude et entonnoir de conversion servis par GET /v1/dashboard/shop-activity.",
+      "source": "staging/shop-sessions et raw/order-events",
+      "responsable": "Boutique",
+      "job": "data/streaming/spark-jobs/shop_stream_usecases.py",
+      "donnees_personnelles": "non — session_id et customer_ref sont des codes opaques"
+    },
+    {
+      "chemin": "consumption/overview/stream-health/commandes.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Suivi du flux commandes servi par GET /v1/dashboard/stream : messages publiés, ingérés, retard, débit sur la dernière minute, messages hors contrat.",
+      "source": "Kafka market.orders.events et la zone raw correspondante",
+      "responsable": "Exploitation",
+      "job": "data/streaming/spark-jobs/orders_kafka_to_raw.py",
+      "donnees_personnelles": "non — uniquement des compteurs"
+    },
+    {
+      "chemin": "consumption/overview/stream-health/stock.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Suivi du flux stock servi par GET /v1/dashboard/stream : messages publiés, ingérés, retard, débit sur la dernière minute, messages hors contrat.",
+      "source": "Kafka market.stock.events et la zone raw correspondante",
+      "responsable": "Exploitation",
+      "job": "data/streaming/spark-jobs/stock_kafka_to_raw.py",
+      "donnees_personnelles": "non — uniquement des compteurs"
+    },
+    {
+      "chemin": "consumption/overview/stream-health/clics.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Suivi du flux clics servi par GET /v1/dashboard/stream : messages publiés, ingérés, retard, débit sur la dernière minute, messages hors contrat.",
+      "source": "Kafka market.shop.clicks et la zone raw correspondante",
+      "responsable": "Exploitation",
+      "job": "data/streaming/spark-jobs/clicks_kafka_to_raw.py",
+      "donnees_personnelles": "non — uniquement des compteurs"
+    },
+    {
+      "chemin": "consumption/overview/sales-history.json",
+      "zone": "consumption",
+      "format": "json",
+      "description": "Historique des ventes des 30 derniers jours servi par GET /v1/dashboard/sales-history : série par jour, totaux comparés aux 30 jours précédents, 10 meilleurs produits, ventes par entrepôt et par canal.",
+      "source": "consumption/postgres/gross-sales-daily, gross-sales-by-product-warehouse et gross-sales-lines (rapprochés de PostgreSQL), curated/postgres/orders (canal)",
+      "responsable": "Équipe data",
+      "job": "data/batch/spark/sales_history.py",
+      "donnees_personnelles": "non — agrégats par jour, produit, entrepôt et canal"
+    }
+  ]
+}

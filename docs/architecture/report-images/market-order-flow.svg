@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1060" viewBox="0 0 1160 1060" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<defs>
+<marker id="a0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#365C8A"/></marker>
+</defs>
+<rect width="1160" height="1060" fill="white"/>
+<polyline points="580.00,155.00 580.00,181.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<g transform="translate(0 196)"><polyline points="580.00,442.00 580.00,468.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/></g>
+<g transform="translate(0 196)"><polyline points="580.00,533.00 580.00,559.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/></g>
+<g transform="translate(0 196)"><polyline points="580.00,624.00 580.00,650.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/></g>
+<g transform="translate(0 196)"><polyline points="580.00,715.00 580.00,737.50 317.50,737.50 317.50,760.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/></g>
+<g transform="translate(0 196)"><polyline points="580.00,715.00 580.00,737.50 842.50,737.50 842.50,760.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/></g>
+<polyline points="580.00,246.00 580.00,273.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="580.00,349.00 580.00,377.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="660.00,311.00 785.00,311.00" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<rect x="235.0" y="90.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="235.0" y="181.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="235.0" y="377.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<g transform="translate(0 196)"><rect x="235.0" y="468.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/></g>
+<g transform="translate(0 196)"><rect x="235.0" y="559.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/></g>
+<g transform="translate(0 196)"><rect x="235.0" y="650.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/></g>
+<g transform="translate(0 196)"><rect x="95.0" y="760.0" width="445.0" height="70.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/></g>
+<g transform="translate(0 196)"><rect x="620.0" y="760.0" width="445.0" height="70.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/></g>
+<polygon points="580.0,273.0 660.0,311.0 580.0,349.0 500.0,311.0" fill="#FFF4D6" stroke="#CCA85D" stroke-width="1.25"/>
+<rect x="785.0" y="282.0" width="265.0" height="58.0" rx="7" fill="#FDECEC" stroke="#D19A9A" stroke-width="1.25"/>
+<text x="40.00" y="55.84" text-anchor="start" font-size="26" fill="#17365A" font-weight="700">MARKET | Parcours d’une commande</text>
+<text x="580.00" y="118.72" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">1. Navigateur → Boutique Next.js → Traefik</text>
+<text x="580.00" y="135.80" text-anchor="middle" font-size="14" fill="#19314D">Cookie de session : identité du client · POST /v1/orders : JWT du compte technique</text>
+<text x="580.00" y="209.72" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">2. Traefik → Auth</text>
+<text x="580.00" y="226.80" text-anchor="middle" font-size="14" fill="#19314D">Auth vérifie le JWT du compte technique et renvoie le résultat à Traefik.</text>
+<g transform="translate(0 196)"><text x="580.00" y="496.72" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">5. Commandes → PostgreSQL / orders</text></g>
+<g transform="translate(0 196)"><text x="580.00" y="513.80" text-anchor="middle" font-size="14" fill="#19314D">Écriture transactionnelle de la commande PENDING, de ses lignes et de son outbox</text></g>
+<g transform="translate(0 196)"><text x="580.00" y="587.72" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">6. Commandes → Stock</text></g>
+<g transform="translate(0 196)"><text x="580.00" y="604.80" text-anchor="middle" font-size="14" fill="#19314D">Réservation, persistée dans PostgreSQL / inventory</text></g>
+<g transform="translate(0 196)"><text x="580.00" y="678.72" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">7. Commandes → Paiement</text></g>
+<g transform="translate(0 196)"><text x="580.00" y="695.80" text-anchor="middle" font-size="14" fill="#19314D">Autorisation ou refus, persisté dans PostgreSQL / payments</text></g>
+<g transform="translate(0 196)"><text x="317.50" y="791.22" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">Autorisé</text></g>
+<g transform="translate(0 196)"><text x="317.50" y="808.30" text-anchor="middle" font-size="14" fill="#19314D">Commandes : statut PAID et événement order_paid</text></g>
+<g transform="translate(0 196)"><text x="842.50" y="782.68" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">Refusé</text></g>
+<g transform="translate(0 196)"><text x="842.50" y="799.76" text-anchor="middle" font-size="14" fill="#19314D">Commandes demande à Stock de libérer la réservation, puis</text></g>
+<g transform="translate(0 196)"><text x="842.50" y="816.84" text-anchor="middle" font-size="14" fill="#19314D">enregistre PAYMENT_FAILED.</text></g>
+<text x="580.00" y="315.76" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">JWT valide ?</text>
+<path d="M580 442 L580 469" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<path d="M690 507 L785 507" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<path d="M580 545 L580 573" fill="none" stroke="#365C8A" stroke-width="2" marker-end="url(#a0)"/>
+<polygon points="580,469 690,507 580,545 470,507" fill="#FFF4D6" stroke="#CCA85D" stroke-width="1.25"/>
+<rect x="785.0" y="478.0" width="265.0" height="58.0" rx="7" fill="#FDECEC" stroke="#D19A9A" stroke-width="1.25"/>
+<rect x="235.0" y="573.0" width="690.0" height="65.0" rx="7" fill="#F7FAFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<text x="580.0" y="512.0" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">Rôle autorisé ?</text>
+<text x="580.0" y="406.0" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">3. Traefik → Commandes</text>
+<text x="580.0" y="423.0" text-anchor="middle" font-size="14" fill="#19314D" font-weight="400">Commandes vérifie le rôle du compte technique pour POST /v1/orders.</text>
+<text x="580.0" y="602.0" text-anchor="middle" font-size="14" fill="#19314D" font-weight="700">4. Commandes → Catalogue</text>
+<text x="580.0" y="619.0" text-anchor="middle" font-size="14" fill="#19314D" font-weight="400">Commandes consulte les prix via GraphQL.</text>
+<text x="917.5" y="299.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="700">401 - Non authentifié</text>
+<text x="917.5" y="316.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="400">Traefik rejette la requête si le JWT</text>
+<text x="917.5" y="333.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="400">est absent, invalide ou expiré.</text>
+<text x="917.5" y="495.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="700">403 - Accès interdit</text>
+<text x="917.5" y="512.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="400">Le JWT est valide, mais le compte</text>
+<text x="917.5" y="529.0" text-anchor="middle" font-size="13" fill="#19314D" font-weight="400">ne possède pas le rôle requis.</text>
+<text x="604" y="367" text-anchor="middle" font-size="12" fill="#19314D" font-weight="400">Oui</text>
+<text x="604" y="563" text-anchor="middle" font-size="12" fill="#19314D" font-weight="400">Oui</text>
+<text x="722" y="304" text-anchor="middle" font-size="12" fill="#19314D" font-weight="400">Non</text>
+<text x="737" y="500" text-anchor="middle" font-size="12" fill="#19314D" font-weight="400">Non</text>
+<text x="351" y="504" text-anchor="middle" font-size="13" fill="#19314D" font-weight="700">Rôles admis</text>
+<text x="351" y="522" text-anchor="middle" font-size="13" fill="#19314D" font-weight="400">admin ou service_account</text>
+</svg>

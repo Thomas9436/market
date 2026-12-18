@@ -1,0 +1,110 @@
+# =============================================================================
+# Règles de lint des contrats (Spectral) — exécutées en CI à chaque commit
+# =============================================================================
+# But : empêcher qu'un contrat part en dérive silencieuse. En plus des règles
+# standard OpenAPI, on vérifie les conventions PROPRES à Market :
+#   - chaque opération déclare `x-required-roles` (source unique des droits) ;
+#   - les rôles cités existent vraiment (matrice RBAC de CLAUDE.md) ;
+#   - une opération protégée documente ses réponses 401 et 403 ;
+#   - les erreurs sont en application/problem+json (RFC 9457).
+# Lancement : bash ci/lint-contracts.sh
+# =============================================================================
+extends: ["spectral:oas"]
+
+documentationUrl: https://market.local/contrats
+
+rules:
+  # --- règles standard que l'on rend bloquantes -------------------------------
+  operation-operationId: error              # fastify-openapi-glue en a besoin
+  operation-operationId-unique: error
+  operation-description: warn
+  operation-tag-defined: error
+  oas3-valid-media-example: error
+  oas3-valid-schema-example: error
+  no-eval-in-markdown: error
+  # on documente volontairement nos serveurs locaux en http
+  oas3-server-not-example.com: off
+  info-contact: warn
+  info-license: warn
+
+  # --- conventions Market ----------------------------------------------------
+  market-operation-requires-roles:
+    description: >-
+      Chaque opération doit déclarer `x-required-roles` (tableau vide = route
+      publique). C'est la source unique lue par src/security/requireRole().
+    message: "{{path}} : extension x-required-roles manquante"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch]"
+    then:
+      field: x-required-roles
+      function: defined
+
+  market-roles-must-exist:
+    description: >-
+      Les rôles cités doivent exister dans auth.roles (matrice RBAC de CLAUDE.md).
+    message: "{{path}} : rôle inconnu dans x-required-roles"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch].x-required-roles"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - admin
+              - catalog_manager
+              - analyst
+              - logistics
+              - service_account
+
+  market-protected-operation-documents-401:
+    description: Une opération protégée doit documenter la réponse 401.
+    message: "{{path}} : réponse 401 non documentée alors que l'opération exige un rôle"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch][?(@['x-required-roles'] && @['x-required-roles'].length > 0)].responses"
+    then:
+      field: "401"
+      function: defined
+
+  market-protected-operation-documents-403:
+    description: Une opération protégée doit documenter la réponse 403.
+    message: "{{path}} : réponse 403 non documentée alors que l'opération exige un rôle"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch][?(@['x-required-roles'] && @['x-required-roles'].length > 0)].responses"
+    then:
+      field: "403"
+      function: defined
+
+  market-errors-use-problem-json:
+    description: >-
+      Les réponses d'erreur doivent être au format RFC 9457
+      (`application/problem+json`), pas `application/json`.
+    message: "{{path}} : une erreur doit être en application/problem+json"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch].responses[?(@property.match(/^[45]/))].content"
+    then:
+      field: application/problem+json
+      function: defined
+
+  market-public-operation-declares-security:
+    description: >-
+      Une opération publique (`x-required-roles: []`) doit déclarer explicitement
+      `security: []`, sinon elle hérite du `security` global et exigerait un jeton.
+    message: "{{path}} : opération publique sans « security: [] » explicite"
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch][?(@['x-required-roles'] && @['x-required-roles'].length == 0)]"
+    then:
+      field: security
+      function: defined
+
+  market-bearer-auth-declared:
+    description: Le schéma de sécurité bearerAuth (JWT) doit être défini.
+    message: "components.securitySchemes.bearerAuth manquant"
+    severity: error
+    given: "$.components.securitySchemes"
+    then:
+      field: bearerAuth
+      function: defined

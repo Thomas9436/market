@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="940" viewBox="0 0 1320 940" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<defs>
+<marker id="a0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#366999"/></marker>
+<marker id="a1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#B96414"/></marker>
+</defs>
+<rect width="1320" height="940" fill="white"/>
+<polyline points="590.00,237.00 590.00,184.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="590.00,351.00 590.00,302.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="590.00,466.00 590.00,411.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="282.50,617.00 282.50,574.00 446.50,574.00 446.50,531.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="897.50,617.00 897.50,574.00 733.50,574.00 733.50,531.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="282.50,757.00 282.50,689.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="897.50,757.00 897.50,689.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="795.00,142.00 930.00,142.00" fill="none" stroke="#B96414" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a1)"/>
+<polyline points="1100.00,237.00 1100.00,174.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<polyline points="930.00,380.56 795.00,381.00" fill="none" stroke="#366999" stroke-width="2" marker-end="url(#a0)"/>
+<rect x="40.0" y="24.0" width="950.0" height="44.0" rx="7" fill="#FFFFFF" stroke="none" stroke-width="1.25"/>
+<rect x="385.0" y="100.0" width="410.0" height="84.0" rx="7" fill="#EAF2FC" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="385.0" y="237.0" width="410.0" height="65.0" rx="7" fill="#FFFFFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="385.0" y="351.0" width="410.0" height="60.0" rx="7" fill="#FFFFFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="385.0" y="466.0" width="410.0" height="65.0" rx="7" fill="#EAF2FC" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="105.0" y="617.0" width="355.0" height="72.0" rx="7" fill="#EFF8F3" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="720.0" y="617.0" width="355.0" height="72.0" rx="7" fill="#EFF8F3" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="105.0" y="757.0" width="355.0" height="64.0" rx="7" fill="#FFFFFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="720.0" y="757.0" width="355.0" height="64.0" rx="7" fill="#FFFFFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="930.0" y="110.0" width="340.0" height="64.0" rx="7" fill="#FFF1E4" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="930.0" y="237.0" width="340.0" height="65.0" rx="7" fill="#FFFFFF" stroke="#A6BBD4" stroke-width="1.25"/>
+<rect x="72.0" y="861.0" width="1160.0" height="44.0" rx="7" fill="#FFFFFF" stroke="none" stroke-width="1.25"/>
+<rect x="930.0" y="354.0" width="340.0" height="83.0" rx="7" fill="#EAF2FC" stroke="#A6BBD4" stroke-width="1.25"/>
+<text x="45.00" y="54.84" text-anchor="start" font-size="26" fill="#17365A" font-weight="700">Market Dashboard | Parcours des données</text>
+<text x="590.00" y="129.68" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Market Dashboard · Next.js</text>
+<text x="590.00" y="146.76" text-anchor="middle" font-size="14" fill="#17365A">Vue d’ensemble · Commandes · Catalogue</text>
+<text x="590.00" y="163.84" text-anchor="middle" font-size="14" fill="#17365A">Logistique · Observabilité (admin)</text>
+<text x="590.00" y="265.72" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Next.js · Routes serveur</text>
+<text x="590.00" y="282.80" text-anchor="middle" font-size="14" fill="#17365A">Routes /api/dashboard/…</text>
+<text x="590.00" y="377.22" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Traefik · API Gateway</text>
+<text x="590.00" y="394.30" text-anchor="middle" font-size="14" fill="#17365A">/api/v1/dashboard/…</text>
+<text x="590.00" y="494.72" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Dashboard API · FastAPI</text>
+<text x="590.00" y="511.80" text-anchor="middle" font-size="14" fill="#17365A">Vue d’ensemble · Logistique · Observabilité</text>
+<text x="282.50" y="649.22" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Prometheus</text>
+<text x="282.50" y="666.30" text-anchor="middle" font-size="14" fill="#17365A">Disponibilité · débit · erreurs 5xx · p95</text>
+<text x="897.50" y="640.68" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">MinIO · consumption</text>
+<text x="897.50" y="657.76" text-anchor="middle" font-size="14" fill="#17365A">Indicateurs métier · état logistique</text>
+<text x="897.50" y="674.84" text-anchor="middle" font-size="14" fill="#17365A">Relevés de flux Kafka</text>
+<text x="282.50" y="785.22" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Services Market et passerelle</text>
+<text x="282.50" y="802.30" text-anchor="middle" font-size="14" fill="#17365A">Exposent les métriques</text>
+<text x="897.50" y="785.22" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Jobs d’ingestion Kafka</text>
+<text x="897.50" y="802.30" text-anchor="middle" font-size="14" fill="#17365A">Publient le dernier relevé de chaque flux</text>
+<text x="1100.00" y="138.22" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Grafana · localhost:3010</text>
+<text x="1100.00" y="155.30" text-anchor="middle" font-size="14" fill="#17365A">Graphiques détaillés, historique et traces</text>
+<text x="1100.00" y="265.72" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">Sources Grafana</text>
+<text x="1100.00" y="282.80" text-anchor="middle" font-size="14" fill="#17365A">Prometheus · Tempo</text>
+<text x="652.00" y="887.76" text-anchor="middle" font-size="14" fill="#17365A">Flèche pleine = circulation des données (les requêtes remontent vers les sources).   ·   Flèche pointillée orange = ouverture d’un autre écran.</text>
+<text x="1100.00" y="383.18" text-anchor="middle" font-size="14" fill="#17365A" font-weight="700">API métier</text>
+<text x="1100.00" y="400.26" text-anchor="middle" font-size="14" fill="#17365A">Commandes → Orders API (REST)</text>
+<text x="1100.00" y="417.34" text-anchor="middle" font-size="14" fill="#17365A">Catalogue → Catalogue API (GraphQL)</text>
+<rect x="573.04" y="193.50" width="33.92" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="590.00" y="205.50" text-anchor="middle" font-size="12" fill="#366999">JSON</text>
+<rect x="466.12" y="309.50" width="247.76" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="590.00" y="321.50" text-anchor="middle" font-size="12" fill="#366999">HTTP · JWT utilisateur sur la requête</text>
+<rect x="573.04" y="421.50" width="33.92" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="590.00" y="433.50" text-anchor="middle" font-size="12" fill="#366999">JSON</text>
+<rect x="302.18" y="557.00" width="124.64" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="364.50" y="569.00" text-anchor="middle" font-size="12" fill="#366999">Santé des services</text>
+<rect x="759.66" y="557.00" width="111.68" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="815.50" y="569.00" text-anchor="middle" font-size="12" fill="#366999">Données publiées</text>
+<rect x="252.58" y="706.00" width="59.84" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="282.50" y="718.00" text-anchor="middle" font-size="12" fill="#366999">/metrics</text>
+<rect x="854.62" y="706.00" width="85.76" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="897.50" y="718.00" text-anchor="middle" font-size="12" fill="#366999">Relevés JSON</text>
+<rect x="809.90" y="125.00" width="105.20" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="862.50" y="137.00" text-anchor="middle" font-size="12" fill="#B96414">Aller plus loin</text>
+<rect x="1034.44" y="188.50" width="131.12" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="1100.00" y="200.50" text-anchor="middle" font-size="12" fill="#366999">Métriques et traces</text>
+<rect x="813.14" y="363.78" width="98.72" height="15.84" rx="3" fill="white" opacity=".92"/>
+<text x="862.50" y="375.78" text-anchor="middle" font-size="12" fill="#366999">Données métier</text>
+</svg>
